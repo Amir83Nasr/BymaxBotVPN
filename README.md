@@ -1,0 +1,110 @@
+# vpn-metering
+
+A safe, single-process Python Telegram bot for managing a **PiVPN/WireGuard**
+server.
+
+Persian-language UI using `getUpdates` long-polling.
+
+## Features
+
+- **User management**: add/remove WireGuard peers via `pivpn`, with per-peer
+  monthly volume caps (GB).
+- **Metering**: samples `wg show all dump` every minute, converts cumulative
+  counters into per-month deltas (handles counter resets), stores in SQLite.
+- **Billing**: 10,000 Toman per GiB (configurable), monthly cycle on day 1
+  (configurable). Users see live invoice (`/invoice`).
+- **Pay-before-continue** (optional): users with unpaid lifetime dues can be
+  auto-blocked until a payment is recorded.
+- **Admin panel** (Persian): add user, set cap, record payment, list users,
+  usage report, broadcast, block/unblock, sync with pivpn.
+- **Ephemeral access links**: admin generates a single-use `https://t.me/<bot>?start=<token>`;
+  the user opens it once to bind their Telegram account to their peer.
+- **User panel**: live status (used / cap / remaining / due), download config
+  file, QR code, usage history, monthly invoice.
+- **Per-profile reports**: users with multiple WireGuard profiles see usage and
+  billing per profile, or as an owner-level total.
+- **Config renaming**: users can assign a friendly label to each profile.
+- **Monthly billing notice**: users receive lifetime dues and can confirm
+  payment with a two-step confirmation.
+- **Payments history**: users see recorded payments in the invoice view.
+- **Bounded DB**: usage audit points older than 7 days are pruned weekly.
+- **Lifetime billing**: dues include all usage since the first month, with
+  all recorded payments subtracted.
+
+## Layout
+
+```
+vpnmeter/         # all source (one package, one runtime dep: requests + segno)
+  config.py       # typed env-driven config
+  db.py           # SQLite schema + thread-safe access
+  pivpn.py        # AUDITED subprocess wrapper (no shell, name allowlist)
+  meter.py        # counter sampling + billing + cap enforcement
+  tg.py           # thin Telegram Bot API client (getUpdates)
+  bot.py          # dispatcher: menus, callbacks, admin flows
+  i18n.py         # all Persian strings
+  timeutil.py     # Asia/Tehran periods, byte formatting
+  links.py        # ephemeral token issuance
+deploy/           # systemd unit, sudoers, env example
+scripts/          # install.sh / uninstall.sh
+tests/            # offline tests (no network, no sudo)
+```
+
+## Security model
+
+- **No `shell=True`** anywhere. Every subprocess argv is built from a fixed
+  allowlist of flags in `vpnmeter/pivpn.py`.
+- **Peer-name validation**: `^[A-Za-z0-9._-]{1,15}$` before any argv placement.
+- **Sudoers allowlist** (`deploy/50-vpn-metering-sudoers`): the bot user can run
+  *only* the exact `pivpn`/`wg` read + state commands, nothing else.
+- **Systemd model**: the service runs as an unprivileged service user. Systemd
+  sandbox options are intentionally avoided because they set no-new-privileges
+  and break the audited `sudo -n` calls for `pivpn`/`wg`. The privilege
+  boundary is `/etc/sudoers.d/50-vpn-metering`, which allows only the exact
+  `pivpn` and `wg show all dump` commands used by the wrapper.
+- **No secrets in code**: token + admin IDs come from the env file, git-ignored.
+- **Client configs** are returned only to the bound user (and admins never see
+  another user's private key — the bot only relays the on-disk `.conf` to its
+  owner).
+
+## Deployment
+
+```bash
+./scripts/install.sh
+```
+
+Set `SERVICE_USER` before running if your login user is not `ubuntu`.
+
+The installer is idempotent. It will:
+1. Create `/var/lib/vpn-metering` (SQLite home).
+2. Sync code to `/opt/vpn-metering`, build a venv, install `requests` + `segno`.
+3. Install the sudoers allowlist and systemd unit.
+4. Create `/opt/vpn-metering/.env` from `deploy/env.example` on first run
+   (edit `ADMIN_IDS` then re-run).
+5. Enable + start `vpn-metering.service`.
+
+Logs: `sudo journalctl -u vpn-metering -f`.
+
+## Local development
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
+.venv/bin/pytest -q
+```
+
+Tests are fully offline (fakes for pivpn/wg, temp SQLite).
+
+## Configuration (env)
+
+See `deploy/env.example`. Key vars:
+
+| Var | Default | Meaning |
+|-----|---------|---------|
+| `BOT_TOKEN` | — | Telegram bot token (required) |
+| `ADMIN_IDS` | — | Comma-separated numeric Telegram IDs (required) |
+| `PROXY_URL` | empty | Optional HTTP proxy |
+| `PRICE_PER_GB_TOMAN` | `10000` | Per-GiB price |
+| `BILLING_DAY` | `1` | Cycle rollover day (1..28) |
+| `ENFORCE_PAY_BEFORE_USE` | `0` | Auto-disable users with lifetime dues |
+| `CAP_DEFAULT_GB` | `0` | Default cap (0 = unlimited) |
+| `METER_INTERVAL_SEC` | `60` | wg sampling cadence |
+| `EPHEMERAL_TTL_HOURS` | `168` | Start-link validity |

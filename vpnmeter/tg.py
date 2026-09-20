@@ -1,0 +1,156 @@
+"""Minimal Telegram Bot API client over HTTPS through the gluetun HTTP proxy.
+
+We deliberately do NOT use long-lived websockets or `python-telegram-bot`:
+the requirement is a simple `getUpdates` long-poll loop, so a thin `requests`
+wrapper is smaller, easier to audit, and has one runtime dependency.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any, Optional
+
+import requests
+
+log = logging.getLogger(__name__)
+
+API_BASE = "https://api.telegram.org"
+
+
+class TelegramError(RuntimeError):
+    pass
+
+
+class Telegram:
+    def __init__(self, token: str, proxy_url: str = "", *,
+                 poll_timeout: int = 50, connect_timeout: int = 15) -> None:
+        if not token or not all(c in "0123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
+                                 for c in token):
+            raise TelegramError("invalid bot token format")
+        self._token = token
+        self._base = f"{API_BASE}/bot{token}"
+        self._proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
+        self._poll_timeout = poll_timeout
+        self._connect_timeout = connect_timeout
+        self._session = requests.Session()
+        self._last_error = 0.0
+
+    # ---- low-level ----
+    def _call(self, method: str, payload: Optional[dict[str, Any]] = None,
+              *, timeout: Optional[int] = None) -> dict[str, Any]:
+        url = f"{self._base}/{method}"
+        payload = payload or {}
+        payload.setdefault("parse_mode", "Markdown")
+        t = timeout if timeout is not None else self._connect_timeout
+        try:
+            r = self._session.post(url, json=payload, timeout=t, proxies=self._proxies)
+        except requests.RequestException as exc:
+            raise TelegramError(f"network error: {exc}") from exc
+        if r.status_code == 429:
+            # rate-limited
+            retry = 1.0
+            try:
+                retry = float(r.json().get("parameters", {}).get("retry_after", 1))
+            except ValueError:
+                pass
+            raise TelegramError(f"rate limited (retry_after={retry})")
+        try:
+            data = r.json()
+        except ValueError as exc:
+            raise TelegramError(f"bad json: {exc}") from exc
+        if not data.get("ok"):
+            raise TelegramError(f"api error: {data.get('description')} ({data.get('error_code')})")
+        return data["result"]
+
+    # ---- bot lifecycle ----
+    def me(self) -> dict[str, Any]:
+        return self._call("getMe")
+
+    def set_my_commands(self, commands: list[dict[str, str]]) -> dict[str, Any]:
+        """Register the bot's /command menu shown by Telegram clients."""
+        return self._call("setMyCommands", {"commands": commands})
+
+    def get_updates(self, offset: int = 0) -> list[dict[str, Any]]:
+        """Long-poll. `timeout` is the *server-side* long-poll seconds;
+        the requests timeout is server timeout + connect grace."""
+        try:
+            return self._call(
+                "getUpdates",
+                {"offset": offset, "timeout": self._poll_timeout, "allowed_updates": ["message", "callback_query"]},
+                timeout=self._poll_timeout + self._connect_timeout + 5,
+            )
+        except TelegramError as e:
+            # backoff
+            self._last_error = time.time()
+            log.warning("getUpdates error: %s", e)
+            return []
+
+    def answer_callback(self, callback_query_id: str, text: str = "") -> None:
+        try:
+            self._call("answerCallbackQuery", {"callback_query_id": callback_query_id, "text": text},
+                       timeout=self._connect_timeout)
+        except TelegramError as e:
+            log.debug("answerCallbackQuery failed: %s", e)
+
+    # ---- sending ----
+    def send_message(self, chat_id: int, text: str, *,
+                     reply_markup: Optional[dict] = None,
+                     parse_mode: str = "Markdown",
+                     disable_web_page_preview: bool = True) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "text": text,
+            "parse_mode": parse_mode,
+            "disable_web_page_preview": disable_web_page_preview,
+        }
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        return self._call("sendMessage", payload, timeout=self._connect_timeout)
+
+    def send_document(self, chat_id: int, file_bytes: bytes, filename: str,
+                      caption: str = "") -> dict[str, Any]:
+        files = {"document": (filename, file_bytes, "text/plain")}
+        url = f"{self._base}/sendDocument"
+        payload = {"chat_id": chat_id, "caption": caption, "parse_mode": "Markdown"}
+        try:
+            r = self._session.post(url, data=payload, files=files,
+                                   timeout=self._connect_timeout, proxies=self._proxies)
+        except requests.RequestException as exc:
+            raise TelegramError(f"network error: {exc}") from exc
+        try:
+            data = r.json()
+        except ValueError as exc:
+            raise TelegramError(f"bad json: {exc}") from exc
+        if not data.get("ok"):
+            raise TelegramError(f"api error: {data.get('description')}")
+        return data["result"]
+
+    def send_photo(self, chat_id: int, photo_bytes: bytes, caption: str = "") -> dict[str, Any]:
+        files = {"photo": ("qr.png", photo_bytes, "image/png")}
+        url = f"{self._base}/sendPhoto"
+        payload = {"chat_id": chat_id, "caption": caption, "parse_mode": "Markdown"}
+        try:
+            r = self._session.post(url, data=payload, files=files,
+                                   timeout=self._connect_timeout, proxies=self._proxies)
+        except requests.RequestException as exc:
+            raise TelegramError(f"network error: {exc}") from exc
+        try:
+            data = r.json()
+        except ValueError as exc:
+            raise TelegramError(f"bad json: {exc}") from exc
+        if not data.get("ok"):
+            raise TelegramError(f"api error: {data.get('description')}")
+        return data["result"]
+
+    # ---- inline keyboard helper ----
+    @staticmethod
+    def keyboard(rows: list[list[dict[str, str]]], *,
+                 resize: bool = True, one_time: bool = False) -> dict[str, Any]:
+        return {"inline_keyboard": rows, "resize_keyboard": resize, "one_time_keyboard": one_time}
+
+    @staticmethod
+    def btn(text: str, callback_data: str) -> dict[str, str]:
+        # Enforce Telegram's 64-byte limit on callback_data.
+        if len(callback_data.encode("utf-8")) > 64:
+            raise TelegramError(f"callback_data too long: {callback_data!r}")
+        return {"text": text, "callback_data": callback_data}

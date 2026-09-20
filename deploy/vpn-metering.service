@@ -1,0 +1,25 @@
+# /etc/systemd/system/vpn-metering.service
+# Managed by vpn-metering install script. Do not edit by hand;
+# regenerate via scripts/install.sh.
+[Unit]
+Description=PiVPN/WireGuard metering + billing Telegram bot
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Set User/Group to your service user before installation.
+# User=vpnbot
+# Group=vpnbot
+WorkingDirectory=/opt/vpn-metering
+EnvironmentFile=/opt/vpn-metering/.env
+ExecStart=/opt/vpn-metering/.venv/bin/python -m vpnmeter
+ExecStop=/opt/vpn-metering/.venv/bin/python -m vpnmeter snapshot
+Restart=on-failure
+RestartSec=5s
+# This service intentionally avoids systemd sandbox options that set
+# no-new-privileges, because the audited wrapper must run `sudo -n` for wg/pivpn.
+# Security boundary: runs as the service user plus /etc/sudoers.d/50-vpn-metering allowlist.
+
+[Install]
+WantedBy=multi-user.target

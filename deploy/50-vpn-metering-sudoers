@@ -1,0 +1,23 @@
+# /etc/sudoers.d/50-vpn-metering
+# Allow the service user (replace vpnbot before installation) to run ONLY the exact pivpn/wg commands the bot
+# emits, without a password. No shell, no wildcards, no arbitrary args.
+#
+# The wrapper (vpnmeter/pivpn.py) only ever invokes:
+#   sudo -n /usr/local/bin/pivpn -l
+#   sudo -n /usr/local/bin/pivpn -c
+#   sudo -n /usr/bin/wg show all dump
+#   sudo -n /usr/local/bin/pivpn -a -n <NAME>
+#   sudo -n /usr/local/bin/pivpn -r -n <NAME> -y
+#   sudo -n /usr/local/bin/pivpn -off -n <NAME>
+#   sudo -n /usr/local/bin/pivpn -on -n <NAME>
+# <NAME> is validated to match ^[A-Za-z0-9._-]{1,80}$ before being placed in argv.
+
+Cmnd_Alias PIVPN_READ = /usr/local/bin/pivpn -l, /usr/local/bin/pivpn -c
+Cmnd_Alias WG_READ    = /usr/bin/wg show all dump
+Cmnd_Alias PIVPN_ADD  = /usr/local/bin/pivpn -a -n ?*
+Cmnd_Alias PIVPN_RM   = /usr/local/bin/pivpn -r -n ?* -y
+Cmnd_Alias PIVPN_OFF  = /usr/local/bin/pivpn -off -n ?*
+Cmnd_Alias PIVPN_ON   = /usr/local/bin/pivpn -on -n ?*
+
+vpnbot ALL=(root) NOPASSWD: PIVPN_READ, WG_READ, PIVPN_ADD, PIVPN_RM, PIVPN_OFF, PIVPN_ON
+Defaults:vpnbot !requiretty
