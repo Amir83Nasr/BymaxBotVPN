@@ -2,7 +2,7 @@
 # Managed by vpn-metering install script. Do not edit by hand;
 # regenerate via scripts/install.sh.
 [Unit]
-Description=PiVPN/WireGuard metering + billing Telegram bot
+Description=Bymax Bot VPN: PiVPN/WireGuard metering + billing Telegram bot
 After=network-online.target docker.service
 Wants=network-online.target
 

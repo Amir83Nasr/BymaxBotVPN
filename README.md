@@ -1,7 +1,9 @@
-# vpn-metering
+<img alt="Bymax banner" src="public/icons/banner.svg" width="640">
+
+# Bymax Bot VPN
 
 A safe, single-process Python Telegram bot for managing a **PiVPN/WireGuard**
-server.
+server (بایمکس | Bymax branding).
 
 Persian-language UI using `getUpdates` long-polling.
 
@@ -52,17 +54,21 @@ vpnmeter/         # all source (one package; runtime deps: requests + segno)
   i18n.py         # all Persian strings
   timeutil.py     # Asia/Tehran periods, byte formatting
   links.py        # ephemeral token issuance
-deploy/           # systemd unit, sudoers, env example
-scripts/          # install.sh / uninstall.sh
+  owners.py       # peer name -> owner grouping
+docs/             # ARCHITECTURE.md, CHANGELOG.md, deploy/ (systemd unit, sudoers)
+scripts/          # install.sh / uninstall.sh / generate_links.py / setup-hooks.sh
 tests/            # offline tests (no network, no sudo)
+public/           # brand assets (icons/ SVG + images/ PNG: logo, icon, banner)
 ```
+
+Architecture: see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Security model
 
 - **No `shell=True`** anywhere. Every subprocess argv is built from a fixed
   allowlist of flags in `vpnmeter/pivpn.py`.
 - **Peer-name validation**: `^[A-Za-z0-9._-]{1,15}$` before any argv placement.
-- **Sudoers allowlist** (`deploy/50-vpn-metering-sudoers`): the bot user can run
+- **Sudoers allowlist** (`docs/deploy/50-vpn-metering-sudoers`): the bot user can run
   *only* the exact `pivpn`/`wg` read + state commands, nothing else.
 - **Systemd model**: the service runs as an unprivileged service user. Systemd
   sandbox options are intentionally avoided because they set no-new-privileges
@@ -83,10 +89,11 @@ tests/            # offline tests (no network, no sudo)
 Set `SERVICE_USER` before running if your login user is not `ubuntu`.
 
 The installer is idempotent. It will:
+
 1. Create `/var/lib/vpn-metering` (SQLite home).
 2. Sync code to `/opt/vpn-metering`, run `uv sync` (`requests` + `segno`).
 3. Install the sudoers allowlist and systemd unit.
-4. Create `/opt/vpn-metering/.env` from `deploy/env.example` on first run
+4. Create `/opt/vpn-metering/.env` on first run
    (edit `ADMIN_IDS` then re-run).
 5. Enable + start `vpn-metering.service`.
 
@@ -102,16 +109,25 @@ Tests are fully offline (fakes for pivpn/wg, temp SQLite).
 
 ## Configuration (env)
 
-See `deploy/env.example`. Key vars:
+See the env table below (no `env.example` ships yet — create `/opt/vpn-metering/.env` by hand). Key vars:
 
-| Var | Default | Meaning |
-|-----|---------|---------|
-| `BOT_TOKEN` | — | Telegram bot token (required) |
-| `ADMIN_IDS` | — | Comma-separated numeric Telegram IDs (required) |
-| `PROXY_URL` | empty | Optional HTTP proxy |
-| `PRICE_PER_GB_TOMAN` | `10000` | Per-GiB price |
-| `BILLING_DAY` | `1` | Cycle rollover day (1..28) |
-| `ENFORCE_PAY_BEFORE_USE` | `0` | Auto-disable users with lifetime dues |
-| `CAP_DEFAULT_GB` | `0` | Default cap (0 = unlimited) |
-| `METER_INTERVAL_SEC` | `60` | wg sampling cadence |
-| `EPHEMERAL_TTL_HOURS` | `168` | Start-link validity |
+| Var                        | Default                    | Meaning                                                 |
+| -------------------------- | -------------------------- | ------------------------------------------------------- |
+| `BOT_TOKEN`              | —                         | Telegram bot token (required)                           |
+| `ADMIN_IDS`              | —                         | Comma-separated numeric Telegram IDs (required)         |
+| `PROXY_URL`              | empty                      | Optional HTTP proxy                                     |
+| `PRICE_PER_GB_TOMAN`     | `10000`                  | Per-GiB price                                           |
+| `BILLING_DAY`            | `1`                      | Cycle rollover day (1..28)                              |
+| `ENFORCE_PAY_BEFORE_USE` | `0`                      | Auto-disable users with lifetime dues                   |
+| `CAP_DEFAULT_GB`         | `0`                      | Default cap (0 = unlimited)                             |
+| `METER_INTERVAL_SEC`     | `60`                     | wg sampling cadence                                     |
+| `EPHEMERAL_TTL_HOURS`    | `168`                    | Start-link validity                                     |
+| `BRAND_LOGO_PATH`        | `public/images/logo.png` | Logo photo sent with /start welcome (empty = text only) |
+
+Brand assets live in `public/` (`icons/` SVG + `images/` PNG: logo, icon, banner).
+
+## Docs
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Changelog](docs/CHANGELOG.md)
+- [Licence](licence.md)

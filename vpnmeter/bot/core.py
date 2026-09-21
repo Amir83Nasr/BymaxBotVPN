@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from typing import Any
@@ -294,7 +295,7 @@ class CoreMixin:
             return
         # no payload
         if is_admin:
-            self.tg.send_message(chat_id, i18n.t("welcome_admin"))
+            self._send_welcome(chat_id, i18n.t("welcome_admin"))
             self._send_admin_menu(chat_id)
             return
         user = self.db.get_user(tg_id)
@@ -309,7 +310,18 @@ class CoreMixin:
             )
             self._send_user_menu(chat_id)
         else:
-            self.tg.send_message(chat_id, i18n.t("welcome_unbound"))
+            self._send_welcome(chat_id, i18n.t("welcome_unbound"))
+
+    def _send_welcome(self, chat_id: int, text: str) -> None:
+        path = getattr(self.cfg, "brand_logo_path", "")
+        if path and os.path.isfile(path):
+            try:
+                with open(path, "rb") as f:
+                    self.tg.send_photo(chat_id, f.read(), caption=text)
+                return
+            except Exception:
+                log.warning("brand logo send failed, falling back to text")
+        self.tg.send_message(chat_id, text)
 
     def _show_menu(self, chat_id: int, from_user: dict[str, Any]) -> None:
         tg_id = from_user.get("id", 0)

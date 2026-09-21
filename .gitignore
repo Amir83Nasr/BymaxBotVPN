@@ -17,6 +17,13 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.uv/
+
+# ─── BUILD / DIST ─────────────────────────────────────────
+dist/
+build/
+*.egg-info/
+*.egg
 
 # ─── DEPENDENCIES ─────────────────────────────────────────
 .venv/
@@ -29,3 +36,16 @@ config.local.json
 # generated user links/messages (may contain live access tokens)
 owner-links.csv
 owner-messages.txt
+
+# ─── BACKUPS ──────────────────────────────────────────────
+*.bak
+*.orig
+*~
+
+# ─── OS / EDITOR CLUTTER ──────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_2" data-name="Layer 2" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1030 1030">
+  <defs>
+    <style>
+      .cls-1, .cls-2 {
+        fill: none;
+      }
+
+      .cls-2 {
+        stroke: url(#Glass_Gradient_copy);
+        stroke-width: 6px;
+      }
+
+      .cls-3 {
+        fill: #eb1c25;
+      }
+
+      .cls-4 {
+        fill: #fff;
+      }
+
+      .cls-5 {
+        fill: url(#Glass_Gradient_copy-2);
+        opacity: 0;
+      }
+
+      .cls-6 {
+        clip-path: url(#clippath);
+      }
+    </style>
+    <clipPath id="clippath">
+      <path class="cls-1" d="M515,1027h0c-169.54-2.27-309.94-31.96-393.82-118.19C34.96,824.94,5.27,684.54,3,515c0,0,0,0,0,0,2.27-169.54,31.96-309.94,118.18-393.82C205.06,34.96,345.46,5.27,515,3c0,0,0,0,0,0,169.54,2.27,309.94,31.96,393.82,118.18,86.22,83.88,115.92,224.28,118.18,393.82,0,0,0,0,0,0-2.27,169.54-31.96,309.94-118.18,393.81-83.88,86.22-224.28,115.92-393.82,118.18Z"/>
+    </clipPath>
+    <linearGradient id="Glass_Gradient_copy" data-name="Glass Gradient copy" x1="119.04" y1="910.96" x2="910.96" y2="119.04" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity=".05"/>
+      <stop offset=".03" stop-color="#fff" stop-opacity=".07"/>
+      <stop offset=".05" stop-color="#fff" stop-opacity=".11"/>
+      <stop offset=".08" stop-color="#fff" stop-opacity=".19"/>
+      <stop offset=".1" stop-color="#fff" stop-opacity=".3"/>
+      <stop offset=".13" stop-color="#fff" stop-opacity=".44"/>
+      <stop offset=".15" stop-color="#fff" stop-opacity=".61"/>
+      <stop offset=".18" stop-color="#fff" stop-opacity=".81"/>
+      <stop offset=".2" stop-color="#fff"/>
+      <stop offset=".8" stop-color="#fff"/>
+      <stop offset=".82" stop-color="#fff" stop-opacity=".82"/>
+      <stop offset=".85" stop-color="#fff" stop-opacity=".62"/>
+      <stop offset=".87" stop-color="#fff" stop-opacity=".44"/>
+      <stop offset=".9" stop-color="#fff" stop-opacity=".3"/>
+      <stop offset=".92" stop-color="#fff" stop-opacity=".19"/>
+      <stop offset=".95" stop-color="#fff" stop-opacity=".11"/>
+      <stop offset=".97" stop-color="#fff" stop-opacity=".07"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".05"/>
+    </linearGradient>
+    <linearGradient id="Glass_Gradient_copy-2" data-name="Glass Gradient copy" x1="3" y1="515" x2="1027" y2="515" xlink:href="#Glass_Gradient_copy"/>
+  </defs>
+  <g id="Layer_1-2" data-name="Layer 1">
+    <g>
+      <g class="cls-6">
+        <rect class="cls-3" x="6.57" y="3" width="1024" height="1024"/>
+        <path class="cls-4" d="M1030.54,465.64v815.01H6.6v-761.46s2.06-62.38,2.02-63.41c7.42-12.3,15.68-23.11,25.63-32.95l10.7-10.56,11.9-10.97c39.77-34.41,86.19-61.17,134.64-81.94,36.48-15.64,73.46-28,111.98-37.39,22.86-5.56,44.84-10.19,68.06-13.87,67.64-10.7,138.08-14.08,206.51-9.38,26.6,1.82,52.02,5.21,78.14,9.69l48.31,10.07,50.31,14.08,34.53,11.92c44.73,16.62,87.26,37.55,127.52,63.32,25.74,16.47,50.08,34.16,72.53,54.81,13.5,12.41,26.05,24.94,37.13,39.42,1.33,1.73,1.26,4.47,4.03,3.61Z"/>
+        <path d="M874.68,641.65c-11.66,32.42-43.51,52.51-78.21,48.2-24.83-3.08-45.25-18.01-56.36-39.99-1.41-2.79-2.42-5.2-3.26-8.48l-443.1-.02c-7.53,20.88-23.97,37.79-44.95,44.97-31.3,10.72-64.79.05-84.04-26.7-11.55-16.42-16.33-36.55-13.04-56.44,5.62-33.96,32.79-59.72,67.03-62.56,31.4-2.2,60.43,15.09,72.75,43.93,5.46,12.79,7.79,26.13,6.14,40.34l382.58.02,52.7.36c-3.19-21.82,3.56-43.71,17.64-59.75,28.15-32.06,76.91-33.45,106.91-3.32,20.66,20.75,27.2,51.62,17.19,79.45Z"/>
+      </g>
+      <g>
+        <path class="cls-2" d="M515,1027h0c-169.54-2.27-309.94-31.96-393.82-118.19C34.96,824.94,5.27,684.54,3,515c0,0,0,0,0,0,2.27-169.54,31.96-309.94,118.18-393.82C205.06,34.96,345.46,5.27,515,3c0,0,0,0,0,0,169.54,2.27,309.94,31.96,393.82,118.18,86.22,83.88,115.92,224.28,118.18,393.82,0,0,0,0,0,0-2.27,169.54-31.96,309.94-118.18,393.81-83.88,86.22-224.28,115.92-393.82,118.18Z"/>
+        <path class="cls-5" d="M515,1027h0c-169.54-2.27-309.94-31.96-393.82-118.19C34.96,824.94,5.27,684.54,3,515c0,0,0,0,0,0,2.27-169.54,31.96-309.94,118.18-393.82C205.06,34.96,345.46,5.27,515,3c0,0,0,0,0,0,169.54,2.27,309.94,31.96,393.82,118.18,86.22,83.88,115.92,224.28,118.18,393.82,0,0,0,0,0,0-2.27,169.54-31.96,309.94-118.18,393.81-83.88,86.22-224.28,115.92-393.82,118.18Z"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "vpn-metering"
+name = "bymax-bot-vpn"
 version = "1.0.0"
-description = "Persian-language Telegram bot managing PiVPN/WireGuard"
+description = "Bymax Bot VPN: Persian-language Telegram bot managing PiVPN/WireGuard"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["requests==2.32.3", "segno==1.6.1"]

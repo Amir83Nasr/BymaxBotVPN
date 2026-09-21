@@ -1,14 +1,24 @@
-# vpn-metering
+# Bymax Bot VPN
 
-Persian-language Telegram bot that manages a PiVPN/WireGuard server.
+Persian-language Telegram bot that manages a PiVPN/WireGuard server (brand: بایمکس | Bymax; package `vpnmeter/` kept for existing installs).
 
 ## Layout
+
 - `vpnmeter/` — all source code (single importable package)
 - `tests/` — pytest tests, safe to run offline (no network, no sudo)
 - `scripts/` — deployment + maintenance helpers
-- `deploy/` — systemd unit, sudoers, install script
+- `docs/` — ARCHITECTURE.md, CHANGELOG.md, deploy/ (systemd unit, sudoers)
+- `public/` — brand assets (icons/ SVG + images/ PNG)
+
+## Tooling
+
+- Package manager is `uv` — never pip/python directly (`uv sync`, `uv run pytest -q`, `uv run ruff ...`).
+- Pre-commit (`ruff check --fix`) and pre-push (`pytest -q` + `bash -n` on deploy scripts) hooks in `.githooks/` must pass. Enable with `./scripts/setup-hooks.sh`. Never commit with `--no-verify`, never push with `--no-verify`.
+- Keep `ruff` clean (`E`, `F`, `I`, `UP`, `B`; `E501` off for Persian strings). Prefer modern stdlib (3.10+) over new deps.
+- Before pushing a tagged release, update `docs/CHANGELOG.md` first — no tag push with a stale changelog.
 
 ## Conventions
+
 - Python 3.10+ (matches head server). No runtime deps beyond `requests`.
 - Never shell out without going through `vpnmeter.pivpn` (the audited wrapper).
 - Never log or return private keys / PreSharedKeys to users.

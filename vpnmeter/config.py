@@ -75,6 +75,9 @@ class Config:
     # Maintenance
     log_level: str
 
+    # Branding (Bymax logo sent on /start; empty disables photo)
+    brand_logo_path: str = ""
+
     @classmethod
     def from_env(cls) -> Config:
         token = _env("BOT_TOKEN", "")
@@ -115,6 +118,7 @@ class Config:
             cap_default_gb=_env_int("CAP_DEFAULT_GB", 0),
             meter_interval_sec=_env_int("METER_INTERVAL_SEC", 60),
             ephemeral_ttl_hours=_env_int("EPHEMERAL_TTL_HOURS", 168),
+            brand_logo_path=_env("BRAND_LOGO_PATH", "public/images/logo.png"),
             log_level=_env("LOG_LEVEL", "INFO").upper(),
         )
 

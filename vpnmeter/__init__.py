@@ -1,4 +1,4 @@
-"""vpn-metering: PiVPN/WireGuard metering + billing Telegram bot."""
+"""Bymax Bot VPN: PiVPN/WireGuard metering + billing Telegram bot."""
 
 from __future__ import annotations
 

@@ -1,0 +1,89 @@
+# Architecture
+
+Single-process Python bot. One Telegram polling loop + one metering thread. SQLite is the state. PiVPN/WireGuard is the truth for peers and counters.
+
+## Runtime
+
+`python -m vpnmeter` (`vpnmeter/__main__.py`):
+
+- `Bot.start()` (`vpnmeter/bot/core.py`): `getMe` + `setMyCommands`, `_reload_peers()`, spawn `meter` thread, enter `getUpdates` long-poll loop.
+- `Bot._meter_loop()`: every `METER_INTERVAL_SEC` runs `Meter.tick()`, cap/unpaid enforcement, weekly `usage_points` prune, monthly billing notice, ephemeral cleanup. Sleeps in 1s slices so `stop()` is responsive.
+- `ExecStop=snapshot` (`docs/deploy/vpn-metering.service`): one final `Meter.tick()` before shutdown so deltas are not lost.
+- `getUpdates` offset persisted to `STATE_PATH` (`helpers._load_offset/_save_offset`).
+
+## Layers
+
+| Path | Role |
+| --- | --- |
+| `vpnmeter/bot/__init__.py` | `Bot` facade, composes mixins |
+| `vpnmeter/bot/core.py` | lifecycle, poll, dispatch, menus |
+| `vpnmeter/bot/users.py` | status, config, QR, history, invoice |
+| `vpnmeter/bot/profiles.py` | per-profile views (multi-device owners) |
+| `vpnmeter/bot/payments.py` | two-step self-confirm payment |
+| `vpnmeter/bot/admin.py` | users, caps, payments, blocks, links |
+| `vpnmeter/bot/flows.py` | text-input state machine (`State`) |
+| `vpnmeter/bot/helpers.py` | billing math, peer sync, offset IO |
+| `vpnmeter/bot/callbacks.py` | callback prefixes (64-byte limit), `State` |
+| `vpnmeter/config.py` | frozen `Config` from env, safe defaults |
+| `vpnmeter/db.py` | thread-safe SQLite wrapper (`RLock`, one connection, WAL) |
+| `vpnmeter/pivpn.py` | audited subprocess wrapper, pure parsers |
+| `vpnmeter/meter.py` | sampling, deltas, rollover, blocking |
+| `vpnmeter/tg.py` | thin Bot API client (`requests` only) |
+| `vpnmeter/owners.py` | peer name → `owner_id` grouping |
+| `vpnmeter/timeutil.py` | `Asia/Tehran` periods `YYYY-MM`, FA formatting |
+| `vpnmeter/links.py` | opaque single-use `?start=<token>` |
+| `vpnmeter/i18n.py` | all Persian strings |
+
+No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All money in integer toman. All periods in Tehran time.
+
+## Data flow
+
+1. Telegram update → `CoreMixin._dispatch` → message (`/start`, …) or callback → mixin handler.
+2. Meter tick → `Pivpn.wg_show()` (`wg show all dump`) → join live counters to `peers` by `public_key` → `_safe_delta` per peer → `record_usage_point` + `add_month_delta(period)`.
+3. `_maybe_rollover`: any `months` row with `period < current` and `finalized=0` gets `finalize_period`.
+4. Enforcement (`maybe_block_over_cap`, only if `ENFORCE_PAY_BEFORE_USE=1`): per owner, block on cap breach, else block on lifetime unpaid. Block = `pivpn -off` + `set_peer_blocked(reason)`. Unblock only clears `unpaid`/`cap` reasons, never `admin`.
+5. Billing notice (once per period, `billing_notice_<period>` meta key): users with lifetime usage and `lifetime_due > 0` get one message + pay-confirm button.
+
+## SQLite schema (`vpnmeter/db.py`)
+
+- `peers(name, owner_id, public_key, allowed_ip, created_at, disabled, display_name, blocked_reason)` — synced from `pivpn -l` via `_reload_peers()`; `owner_id` derived by `owners.owner_id_for_peer`.
+- `users(telegram_id, peer_name=owner_id, display_name, bound_at, is_admin)` — one Telegram account binds to one owner via ephemeral token (`bind_ephemeral_user` is atomic: consume + bind in one tx).
+- `usage_points(peer_name, ts, rx_bytes, tx_bytes)` — raw cumulative samples, audit only. Pruned weekly, keeps 7 days + latest per peer (`prune_usage_points` rebuilds table).
+- `months(peer_name, period, rx_bytes, tx_bytes, cap_gb, finalized)` — metered deltas, the billing truth.
+- `payments(peer_name, period, amount_toman, gb_paid, note, recorded_by, recorded_at)` — admin or self-confirm records; owner totals joined via `peers.owner_id`.
+- `ephemeral_links(token, peer_name, created_at, expires_at, used)` — single-use, TTL'd (`EPHEMERAL_TTL_HOURS`), nightly `cleanup_expired_ephemeral`.
+- `meta(key, value)` — meter health (`last_meter_*`), prune cursor, billing-notice sent flags.
+
+## Billing rule
+
+One `ceil()` over lifetime bytes, no per-month rounding (`helpers._lifetime_due`):
+
+```text
+due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid_owner_all
+```
+
+`meter.billing_due_toman` is the per-row variant (gross only, payments subtracted at call site). Self-confirm (`payments._pay_confirm`) records one balancing payment of `due` against the oldest unpaid period, then `_unblock_if_settled`.
+
+## Owner grouping (`owners.py`)
+
+`a.ayyouman-m1`, `a.ayyouman-m2` → one `owner_id` (`a.ayyouman`). Device suffix stripped by `_DEVICE_SUFFIX_RE`, separators normalized to `.`. Status/invoice/caps/payments aggregate at owner level; profiles view drills into single peers. `representative_peer_for_owner` anchors owner-level payments to the first peer row.
+
+## PiVPN wrapper (`pivpn.py`)
+
+- No `shell=True`. Fixed argv allowlist: `-l`, `-c`, `show all dump`, `-a -n <NAME>`, `-r -n <NAME> -y`, `-off/-on -n <NAME>` (via `sudo -n` when not dry-run).
+- `<NAME>` validated `^[A-Za-z0-9._-]{1,15}$` (`assert_name`) before argv placement.
+- Secrets stripped: parsers keep public keys / AllowedIPs / counters only; `.conf` relayed verbatim to owner alone, never logged.
+- `wg show all dump` is the metering source (exact bytes). `pivpn -c` is display-only (human-rounded). `pivpn -l` is the peer roster source.
+- Counter resets (`cur < prev` after wg restart/re-handshake) count as `cur`, never negative (`meter._safe_delta`).
+- Sudo boundary is `docs/deploy/50-vpn-metering-sudoers`: only the exact commands above. Systemd unit sets no sandbox flags that imply `no-new-privileges`, else `sudo -n` breaks.
+
+## Telegram UI
+
+- `getUpdates` long-poll through `PROXY_URL` (gluetun). One runtime dep (`requests`; `segno` only for QR).
+- Callback data capped at 64 bytes (`tg.btn` enforces). Owner names ride as suffixes (`a_ow<<owner>`); pick lists capped at 50 rows.
+- Text-input flows (`flows.py`) are per-chat `self._state[chat_id]`; non-admin input in an admin state clears state and falls through.
+- Config delivery: `.conf` as document per owned peer + QR follow-up (`segno`, `send_photo`). Unbound users see `welcome_unbound` until they open a valid `?start=` token.
+
+## Deploy
+
+`scripts/install.sh` (idempotent): creates `/var/lib/vpn-metering`, syncs code to `/opt/vpn-metering`, `uv sync`, installs sudoers + unit from `docs/deploy/`, writes `.env` from example on first run, enables + starts service. Logs via `journalctl -u vpn-metering`. Tests (`tests/`, fakes for pivpn/wg, temp SQLite) run fully offline: `uv sync && uv run pytest -q`.
