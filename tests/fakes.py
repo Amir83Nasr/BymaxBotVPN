@@ -1,4 +1,5 @@
 """Test doubles for offline testing."""
+
 from __future__ import annotations
 
 import time
@@ -21,10 +22,17 @@ class FakePivpn:
 
     # helpers for tests
     def add_test_peer(self, name: str, pubkey: str, ip: str, cfg: str = "") -> None:
-        self.peers[name] = PeerInfo(name=name, public_key=pubkey, allowed_ip=ip,
-                                    created_at=int(time.time()))
-        self.live[pubkey] = LiveTransfer(name=name, public_key=pubkey, allowed_ip=ip,
-                                         rx_bytes=0, tx_bytes=0, last_handshake_ts=0)
+        self.peers[name] = PeerInfo(
+            name=name, public_key=pubkey, allowed_ip=ip, created_at=int(time.time())
+        )
+        self.live[pubkey] = LiveTransfer(
+            name=name,
+            public_key=pubkey,
+            allowed_ip=ip,
+            rx_bytes=0,
+            tx_bytes=0,
+            last_handshake_ts=0,
+        )
         if cfg:
             self.configs[name] = cfg
 
@@ -71,6 +79,10 @@ class FakePivpn:
     def set_counters(self, name: str, rx: int, tx: int) -> None:
         lt = self.live[self.peers[name].public_key]
         self.live[self.peers[name].public_key] = LiveTransfer(
-            name=lt.name, public_key=lt.public_key, allowed_ip=lt.allowed_ip,
-            rx_bytes=rx, tx_bytes=tx, last_handshake_ts=int(time.time()),
+            name=lt.name,
+            public_key=lt.public_key,
+            allowed_ip=lt.allowed_ip,
+            rx_bytes=rx,
+            tx_bytes=tx,
+            last_handshake_ts=int(time.time()),
         )

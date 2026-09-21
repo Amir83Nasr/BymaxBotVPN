@@ -8,14 +8,15 @@ Schema (versioned in the `schema_version` pragma):
   - payments:     admin-recorded payments per peer per month
   - ephemeral_links: signed tokens mapping -> (peer, expiry)
 """
+
 from __future__ import annotations
 
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Iterator, Optional
 
 from .owners import normalize_owner_id, owner_id_for_peer
 
@@ -104,7 +105,7 @@ class Peer:
 class User:
     telegram_id: int
     peer_name: str  # owner_id for new bindings
-    display_name: Optional[str]
+    display_name: str | None
     bound_at: int
     is_admin: bool
 
@@ -150,7 +151,9 @@ class DB:
             self._conn.commit()
 
     def _ensure_column(self, table: str, column: str, definition: str) -> None:
-        cols = {row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")}
+        cols = {
+            row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")
+        }
         if column not in cols:
             self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
@@ -193,7 +196,9 @@ class DB:
                     "UPDATE peers SET owner_id=? WHERE name=?",
                     (expected, row["name"]),
                 )
-        user_rows = self._conn.execute("SELECT telegram_id, peer_name FROM users").fetchall()
+        user_rows = self._conn.execute(
+            "SELECT telegram_id, peer_name FROM users"
+        ).fetchall()
         for row in user_rows:
             expected = normalize_owner_id(row["peer_name"])
             if row["peer_name"] != expected:
@@ -224,16 +229,17 @@ class DB:
                 (key, value),
             )
 
-    def get_meta(self, key: str) -> Optional[str]:
+    def get_meta(self, key: str) -> str | None:
         with self._lock:
             row = self._conn.execute(
                 "SELECT value FROM meta WHERE key=?", (key,)
             ).fetchone()
         return row["value"] if row else None
 
-    # ---- peers ----
-    def upsert_peer(self, name: str, public_key: str, allowed_ip: str,
-                    created_at: int) -> None:
+    # ── PEERS ─────────────────────────────────────────────────
+    def upsert_peer(
+        self, name: str, public_key: str, allowed_ip: str, created_at: int
+    ) -> None:
         owner_id = owner_id_for_peer(name)
         with self._tx() as c:
             c.execute(
@@ -268,7 +274,7 @@ class DB:
                 (label, name),
             )
 
-    def get_peer(self, name: str) -> Optional[Peer]:
+    def get_peer(self, name: str) -> Peer | None:
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM peers WHERE name=?", (name,)
@@ -277,12 +283,10 @@ class DB:
 
     def list_peers(self) -> list[Peer]:
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM peers ORDER BY name"
-            ).fetchall()
+            rows = self._conn.execute("SELECT * FROM peers ORDER BY name").fetchall()
         return [_row_to_peer(r) for r in rows]
 
-    def get_owner_id_for_peer(self, peer_name: str) -> Optional[str]:
+    def get_owner_id_for_peer(self, peer_name: str) -> str | None:
         with self._lock:
             row = self._conn.execute(
                 "SELECT owner_id FROM peers WHERE name=?", (peer_name,)
@@ -304,7 +308,7 @@ class DB:
             ).fetchall()
         return [_row_to_peer(r) for r in rows]
 
-    def representative_peer_for_owner(self, owner_id: str) -> Optional[str]:
+    def representative_peer_for_owner(self, owner_id: str) -> str | None:
         peers = self.list_peers_for_owner(owner_id)
         return peers[0].name if peers else None
 
@@ -312,9 +316,10 @@ class DB:
         with self._tx() as c:
             c.execute("DELETE FROM peers WHERE name=?", (name,))
 
-    # ---- users ----
-    def bind_user(self, telegram_id: int, peer_name: str,
-                  display_name: Optional[str], is_admin: bool) -> None:
+    # ── USERS ─────────────────────────────────────────────────
+    def bind_user(
+        self, telegram_id: int, peer_name: str, display_name: str | None, is_admin: bool
+    ) -> None:
         with self._tx() as c:
             c.execute(
                 """INSERT INTO users(telegram_id, peer_name, display_name, bound_at, is_admin)
@@ -323,11 +328,16 @@ class DB:
                      peer_name=excluded.peer_name,
                      display_name=excluded.display_name,
                      is_admin=excluded.is_admin""",
-                (telegram_id, peer_name, display_name, int(time.time()),
-                 1 if is_admin else 0),
+                (
+                    telegram_id,
+                    peer_name,
+                    display_name,
+                    int(time.time()),
+                    1 if is_admin else 0,
+                ),
             )
 
-    def get_user(self, telegram_id: int) -> Optional[User]:
+    def get_user(self, telegram_id: int) -> User | None:
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM users WHERE telegram_id=?", (telegram_id,)
@@ -344,7 +354,7 @@ class DB:
     def list_users_for_owner(self, owner_id: str) -> list[User]:
         return self.list_users_for_peer(owner_id)
 
-    # ---- ephemeral links ----
+    # ── EPHEMERAL / LINKS ─────────────────────────────────────
     def create_ephemeral(self, token: str, peer_name: str, ttl_hours: int) -> None:
         now = int(time.time())
         with self._tx() as c:
@@ -354,7 +364,7 @@ class DB:
                 (token, peer_name, now, now + ttl_hours * 3600),
             )
 
-    def consume_ephemeral(self, token: str) -> Optional[str]:
+    def consume_ephemeral(self, token: str) -> str | None:
         """Return peer_name if token is valid & unused (and mark used)."""
         now = int(time.time())
         with self._tx() as c:
@@ -369,9 +379,9 @@ class DB:
             c.execute("UPDATE ephemeral_links SET used=1 WHERE token=?", (token,))
             return row["peer_name"]
 
-    def bind_ephemeral_user(self, token: str, telegram_id: int,
-                            display_name: Optional[str],
-                            is_admin: bool) -> Optional[str]:
+    def bind_ephemeral_user(
+        self, token: str, telegram_id: int, display_name: str | None, is_admin: bool
+    ) -> str | None:
         """Atomically consume a start token and bind the Telegram user to its owner."""
         now = int(time.time())
         with self._tx() as c:
@@ -401,14 +411,13 @@ class DB:
     def cleanup_expired_ephemeral(self) -> int:
         now = int(time.time())
         with self._tx() as c:
-            cur = c.execute(
-                "DELETE FROM ephemeral_links WHERE expires_at < ?", (now,)
-            )
+            cur = c.execute("DELETE FROM ephemeral_links WHERE expires_at < ?", (now,))
             return cur.rowcount or 0
 
-    # ---- usage ----
-    def record_usage_point(self, peer_name: str, rx_bytes: int,
-                           tx_bytes: int, ts: Optional[int] = None) -> None:
+    # ── USAGE ─────────────────────────────────────────────────
+    def record_usage_point(
+        self, peer_name: str, rx_bytes: int, tx_bytes: int, ts: int | None = None
+    ) -> None:
         ts = int(ts) if ts is not None else int(time.time())
         with self._tx() as c:
             c.execute(
@@ -449,7 +458,9 @@ class DB:
                     (cutoff_ts,),
                 )
                 self._conn.execute("DROP TABLE usage_points")
-                self._conn.execute("ALTER TABLE usage_points_new RENAME TO usage_points")
+                self._conn.execute(
+                    "ALTER TABLE usage_points_new RENAME TO usage_points"
+                )
                 self._conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_usage_peer_ts ON usage_points(peer_name, ts)"
                 )
@@ -468,7 +479,7 @@ class DB:
         with self._lock:
             self._conn.execute("VACUUM")
 
-    def last_usage_point(self, peer_name: str) -> Optional[tuple[int, int, int]]:
+    def last_usage_point(self, peer_name: str) -> tuple[int, int, int] | None:
         with self._lock:
             row = self._conn.execute(
                 """SELECT ts, rx_bytes, tx_bytes FROM usage_points
@@ -477,8 +488,9 @@ class DB:
             ).fetchone()
         return (row["ts"], row["rx_bytes"], row["tx_bytes"]) if row else None
 
-    def list_usage_points(self, peer_name: str,
-                          limit: int = 100) -> list[tuple[int, int, int]]:
+    def list_usage_points(
+        self, peer_name: str, limit: int = 100
+    ) -> list[tuple[int, int, int]]:
         with self._lock:
             rows = self._conn.execute(
                 """SELECT ts, rx_bytes, tx_bytes FROM usage_points
@@ -487,8 +499,7 @@ class DB:
             ).fetchall()
         return [(r["ts"], r["rx_bytes"], r["tx_bytes"]) for r in rows]
 
-    def add_month_delta(self, peer_name: str, period: str,
-                        drx: int, dtx: int) -> None:
+    def add_month_delta(self, peer_name: str, period: str, drx: int, dtx: int) -> None:
         with self._tx() as c:
             c.execute(
                 """INSERT INTO months(peer_name, period, rx_bytes, tx_bytes, cap_gb, finalized)
@@ -508,7 +519,7 @@ class DB:
                 (peer_name, period, cap_gb),
             )
 
-    def get_month(self, peer_name: str, period: str) -> Optional[MonthRow]:
+    def get_month(self, peer_name: str, period: str) -> MonthRow | None:
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM months WHERE peer_name=? AND period=?",
@@ -529,8 +540,9 @@ class DB:
             ).fetchone()
         return int(row["rx"]), int(row["tx"]), int(row["cap"])
 
-    def owner_lifetime_usage(self, owner_id: str,
-                             before_period: Optional[str] = None) -> tuple[int, int]:
+    def owner_lifetime_usage(
+        self, owner_id: str, before_period: str | None = None
+    ) -> tuple[int, int]:
         """Total rx/tx across every finished period (optionally before a period)."""
         with self._lock:
             if before_period is None:
@@ -586,14 +598,29 @@ class DB:
                 (peer_name, period),
             )
 
-    # ---- payments ----
-    def add_payment(self, peer_name: str, period: str, amount_toman: int,
-                    gb_paid: int, recorded_by: int, note: str = "") -> None:
+    # ── PAYMENTS ──────────────────────────────────────────────
+    def add_payment(
+        self,
+        peer_name: str,
+        period: str,
+        amount_toman: int,
+        gb_paid: int,
+        recorded_by: int,
+        note: str = "",
+    ) -> None:
         with self._tx() as c:
             c.execute(
                 """INSERT INTO payments(peer_name, period, amount_toman, gb_paid, note, recorded_by, recorded_at)
                    VALUES(?,?,?,?,?,?,?)""",
-                (peer_name, period, amount_toman, gb_paid, note, recorded_by, int(time.time())),
+                (
+                    peer_name,
+                    period,
+                    amount_toman,
+                    gb_paid,
+                    note,
+                    recorded_by,
+                    int(time.time()),
+                ),
             )
 
     def total_paid(self, peer_name: str, period: str) -> int:
@@ -635,14 +662,23 @@ class DB:
             ).fetchone()
         return int(row["s"])
 
-    def add_owner_payment(self, owner_id: str, period: str, amount_toman: int,
-                          gb_paid: int, recorded_by: int, note: str = "") -> None:
+    def add_owner_payment(
+        self,
+        owner_id: str,
+        period: str,
+        amount_toman: int,
+        gb_paid: int,
+        recorded_by: int,
+        note: str = "",
+    ) -> None:
         peer_name = self.representative_peer_for_owner(owner_id)
         if peer_name is None:
             raise ValueError(f"unknown owner: {owner_id}")
         self.add_payment(peer_name, period, amount_toman, gb_paid, recorded_by, note)
 
-    def list_payments(self, peer_name: str, period: Optional[str] = None) -> list[sqlite3.Row]:
+    def list_payments(
+        self, peer_name: str, period: str | None = None
+    ) -> list[sqlite3.Row]:
         with self._lock:
             if period is None:
                 return self._conn.execute(
@@ -654,8 +690,9 @@ class DB:
                 (peer_name, period),
             ).fetchall()
 
-    def list_owner_payments(self, owner_id: str,
-                            period: Optional[str] = None) -> list[sqlite3.Row]:
+    def list_owner_payments(
+        self, owner_id: str, period: str | None = None
+    ) -> list[sqlite3.Row]:
         """Payment rows for every peer of an owner (owner-level view)."""
         with self._lock:
             if period is None:
@@ -673,7 +710,6 @@ class DB:
                    ORDER BY pay.recorded_at DESC""",
                 (owner_id, period),
             ).fetchall()
-
 
     def list_months_all(self) -> list[MonthRow]:
         """All month rows across all peers (used by rollover scan)."""
@@ -705,7 +741,9 @@ class DB:
                    ORDER BY p.owner_id""",
                 (period,),
             ).fetchall()
-        return [(r["owner_id"], int(r["rx"]), int(r["tx"]), int(r["peers"])) for r in rows]
+        return [
+            (r["owner_id"], int(r["rx"]), int(r["tx"]), int(r["peers"])) for r in rows
+        ]
 
     def all_unfinalized_periods_before(self, period: str) -> list[MonthRow]:
         with self._lock:
@@ -714,6 +752,7 @@ class DB:
                 (period,),
             ).fetchall()
         return [_row_to_month(r) for r in rows]
+
 
 def _row_to_peer(r: sqlite3.Row) -> Peer:
     keys = r.keys()
@@ -724,7 +763,9 @@ def _row_to_peer(r: sqlite3.Row) -> Peer:
         allowed_ip=r["allowed_ip"],
         created_at=r["created_at"],
         disabled=bool(r["disabled"]),
-        display_name=r["display_name"] or r["name"] if "display_name" in keys else r["name"],
+        display_name=r["display_name"] or r["name"]
+        if "display_name" in keys
+        else r["name"],
         blocked_reason=r["blocked_reason"] if "blocked_reason" in keys else "",
     )
 

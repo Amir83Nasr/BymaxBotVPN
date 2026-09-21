@@ -4,6 +4,7 @@ Many people have several WireGuard profiles, for example
 `a.ayyouman-m1` and `a.ayyouman-m2`. The bot bills and reports these as one
 owner account while leaving each profile as its own WireGuard peer.
 """
+
 from __future__ import annotations
 
 import re
@@ -14,7 +15,6 @@ _DEVICE_SUFFIX_RE = re.compile(
 _SEPARATORS_RE = re.compile(r"[._-]+")
 
 _OWNER_ALIASES: dict[str, str] = {}
-
 
 
 def owner_id_for_peer(name: str) -> str:

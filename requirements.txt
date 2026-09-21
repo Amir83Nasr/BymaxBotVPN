@@ -1,4 +1,0 @@
-# Telegram bot (getUpdates via HTTPS over gluetun HTTP proxy)
-requests==2.32.3
-# QR codes for WireGuard configs (pure-Python, no Pillow dependency)
-segno==1.6.1

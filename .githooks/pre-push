@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Slow gate: offline tests + deploy-script syntax, mirrors CI.
+set -euo pipefail
+
+uv run pytest -q
+
+bash -n scripts/install.sh
+bash -n scripts/uninstall.sh

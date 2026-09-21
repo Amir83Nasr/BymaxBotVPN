@@ -4,6 +4,7 @@ We do NOT depend on zoneinfo having the tzdata package: if 'Iran' is missing,
 we fall back to a fixed +03:30 offset (IRST is non-DST since 2022, so this is
 correct indefinitely).
 """
+
 from __future__ import annotations
 
 import time
@@ -11,6 +12,7 @@ from datetime import datetime, timedelta, tzinfo
 
 try:  # Python 3.9+
     from zoneinfo import ZoneInfo
+
     _TEHRAN: tzinfo | None = ZoneInfo("Asia/Tehran")
 except Exception:  # pragma: no cover - fallback only
     _TEHRAN = None
@@ -72,8 +74,8 @@ def period_bounds(period: str) -> tuple[int, int]:
 def previous_period(period: str) -> str:
     y, m = parse_period(period)
     if m == 1:
-        return f"{y-1:04d}-12"
-    return f"{y:04d}-{m-1:02d}"
+        return f"{y - 1:04d}-12"
+    return f"{y:04d}-{m - 1:02d}"
 
 
 def period_label_fa(period: str) -> str:
@@ -84,10 +86,20 @@ def period_label_fa(period: str) -> str:
     """
     y, m = parse_period(period)
     names = [
-        "ژانویه", "فوریه", "مارس", "آوریل", "مه", "ژوئن",
-        "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر",
+        "ژانویه",
+        "فوریه",
+        "مارس",
+        "آوریل",
+        "مه",
+        "ژوئن",
+        "ژوئیه",
+        "اوت",
+        "سپتامبر",
+        "اکتبر",
+        "نوامبر",
+        "دسامبر",
     ]
-    return f"{names[m-1]} {to_fa_digits(str(y))}"
+    return f"{names[m - 1]} {to_fa_digits(str(y))}"
 
 
 _FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹"

@@ -1,21 +1,31 @@
-.venv/
+# vpn-metering
+
+# ─── RUNTIME / SESSION STATE ──────────────────────────────
+*.db
+*.db-journal
+vpnmeter.state
+data/
+
+# ─── LOGS / HISTORY / TELEMETRY ───────────────────────────
+*.log
+
+# ─── CACHE / DOWNLOADED ARTIFACTS ─────────────────────────
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
 .pytest_cache/
 .mypy_cache/
-*.db
-*.db-journal
-*.log
+.ruff_cache/
+
+# ─── DEPENDENCIES ─────────────────────────────────────────
+.venv/
+
+# ─── SECRETS / CREDENTIALS / TOKENS ───────────────────────
 .env
 config.local.toml
 config.local.json
-vpnmeter.state
-.ruff_cache/
 
 # generated user links/messages (may contain live access tokens)
 owner-links.csv
 owner-messages.txt
-# runtime data
-data/

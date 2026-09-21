@@ -6,6 +6,7 @@ URL-safe random string. The token is stored in SQLite (single-use, TTL'd).
 We do NOT encode the peer name in the token (that would be forgeable without
 a secret). The token is an opaque reference into server-side state.
 """
+
 from __future__ import annotations
 
 import secrets

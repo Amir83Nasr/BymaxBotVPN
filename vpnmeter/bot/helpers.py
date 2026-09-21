@@ -1,0 +1,143 @@
+"""Billing helpers, peer sync, update-offset persistence."""
+
+from __future__ import annotations
+
+import logging
+import re
+import secrets
+import string
+import time
+
+from .. import timeutil
+from ..pivpn import PivpnError
+
+log = logging.getLogger(__name__)
+
+
+class HelpersMixin:
+    # ── HELPERS ───────────────────────────────────────────────
+    def _period_due(self, owner_id: str, period: str) -> int:
+        rx, tx, _cap = self.db.get_owner_month_total(owner_id, period)
+        gb = (rx + tx + 1024**3 - 1) // (1024**3)
+        gross = gb * self.cfg.price_per_gb_toman
+        paid = self.db.total_paid_owner(owner_id, period)
+        return max(0, gross - paid)
+
+    def _lifetime_due(self, owner_id: str, *, include_current: bool = True) -> int:
+        """All-time unpaid amount. One ceil() over lifetime bytes (no per-month rounding)."""
+        before = None if include_current else timeutil.current_period()
+        rx, tx = self.db.owner_lifetime_usage(owner_id, before)
+        gb = (rx + tx + 1024**3 - 1) // (1024**3)
+        gross = gb * self.cfg.price_per_gb_toman
+        paid = self.db.total_paid_owner_all(owner_id)
+        return max(0, gross - paid)
+
+    def _oldest_unpaid_period(self, owner_id: str) -> str | None:
+        if self._lifetime_due(owner_id) <= 0:
+            return None
+        months = self.db.list_owner_months(owner_id)
+        return min((m[0] for m in months), default=None)
+
+    def _peer_due(self, peer_name: str, period: str) -> int:
+        """Compatibility alias: lifetime unpaid amount (includes the given period)."""
+        return self._lifetime_due(peer_name)
+
+    def _unblock_if_settled(self, owner_id: str) -> int:
+        """Re-enable peers that were auto-blocked once the owner's debt is paid.
+
+        Only touches peers whose blocked_reason is 'unpaid' or 'cap' (auto),
+        never 'admin'-blocked peers.
+        """
+        lifetime_due = self._lifetime_due(owner_id)
+        period = timeutil.current_period()
+        rx, tx, cap_gb = self.db.get_owner_month_total(owner_id, period)
+        over_cap = cap_gb > 0 and (rx + tx) / (1024**3) >= cap_gb
+        reenabled = 0
+        for peer in self.db.list_peers_for_owner(owner_id):
+            if not peer.disabled or peer.blocked_reason not in ("unpaid", "cap"):
+                continue
+            if peer.blocked_reason == "unpaid" and lifetime_due > 0:
+                continue
+            if peer.blocked_reason == "cap" and over_cap:
+                continue
+            try:
+                self.pivpn.enable(peer.name)
+                self.db.set_peer_blocked(peer.name, False, "")
+                reenabled += 1
+            except PivpnError as e:
+                log.warning("re-enable %s failed: %s", peer.name, e)
+        if reenabled:
+            log.info(
+                "re-enabled %d peer(s) for %s after settlement", reenabled, owner_id
+            )
+        return reenabled
+
+    def _reload_peers(self) -> int:
+        """Sync peers table from pivpn -l (idempotent)."""
+        try:
+            peers = self.pivpn.list_peers()
+        except PivpnError as e:
+            log.warning("reload: pivpn -l failed: %s", e)
+            return 0
+        # cross-reference with wg show for allowed_ip
+        try:
+            live = self.pivpn.wg_show()
+            ip_by_key = {lt.public_key: lt.allowed_ip for lt in live}
+        except PivpnError:
+            ip_by_key = {}
+        n = 0
+        for p in peers:
+            ip = p.allowed_ip or ip_by_key.get(p.public_key, "")
+            self.db.upsert_peer(p.name, p.public_key, ip, p.created_at)
+            n += 1
+        return n
+
+    def _new_peer_ip(self, name: str, attempts: int = 6) -> str:
+        """Resolve a freshly-added peer's IP, with retry + config-file fallback."""
+        for _ in range(attempts):
+            try:
+                return self.pivpn.allowed_ip_for(name)
+            except PivpnError:
+                time.sleep(2)
+        try:
+            cfg = self.pivpn.read_client_config(name)
+            for line in cfg.splitlines():
+                line = line.strip()
+                if line.lower().startswith("address"):
+                    ip = line.split("=", 1)[1].strip().split("/")[0].strip()
+                    if re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$", ip):
+                        return ip
+        except PivpnError:
+            pass
+        raise PivpnError(f"could not resolve IP for new peer {name!r}")
+
+    def _new_peer_pubkey(self, name: str, attempts: int = 6) -> str:
+        for _ in range(attempts):
+            try:
+                return self.pivpn.peer_public_key(name)
+            except PivpnError:
+                time.sleep(2)
+        raise PivpnError(f"could not resolve public key for new peer {name!r}")
+
+    @staticmethod
+    def _gen_profile_name(owner_id: str) -> str:
+        """owner base (<=9 chars) + '-' + 4 random chars => < 15 chars, valid pivpn name."""
+        base = re.sub(r"[^A-Za-z0-9]", "", owner_id)[:9] or "cfg"
+        suffix = "".join(
+            secrets.choice(string.ascii_lowercase + string.digits) for _ in range(4)
+        )
+        return f"{base}-{suffix}"
+
+    def _load_offset(self) -> int:
+        try:
+            with open(self._offset_path, encoding="utf-8") as f:
+                return int(f.read().strip() or "0")
+        except (FileNotFoundError, ValueError):
+            return 0
+
+    def _save_offset(self, offset: int) -> None:
+        try:
+            with open(self._offset_path, "w", encoding="utf-8") as f:
+                f.write(str(offset))
+        except OSError as e:
+            log.warning("could not save offset: %s", e)

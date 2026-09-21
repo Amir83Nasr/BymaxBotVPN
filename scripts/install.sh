@@ -28,13 +28,16 @@ sudo rsync -a --delete \
   "$SCRIPT_DIR/" "$INSTALL_DIR/"
 sudo chown -R "$SERVICE_USER:$SERVICE_USER" "$INSTALL_DIR"
 
-# 3. venv + deps (only if missing or requirements changed)
-if [[ ! -x "$INSTALL_DIR/.venv/bin/python" ]] || ! diff -q "$INSTALL_DIR/requirements.txt" "$INSTALL_DIR/.venv/requirements.installed" >/dev/null 2>&1; then
+# 3. venv + deps (only if missing or lock changed)
+if ! command -v uv >/dev/null; then
+  log "installing uv"
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+if [[ ! -x "$INSTALL_DIR/.venv/bin/python" ]] || ! diff -q "$INSTALL_DIR/uv.lock" "$INSTALL_DIR/.venv/uv.lock.installed" >/dev/null 2>&1; then
   log "(re)creating venv"
-  python3 -m venv "$INSTALL_DIR/.venv"
-  "$INSTALL_DIR/.venv/bin/pip" install --quiet --upgrade pip
-  "$INSTALL_DIR/.venv/bin/pip" install --quiet -r "$INSTALL_DIR/requirements.txt"
-  cp "$INSTALL_DIR/requirements.txt" "$INSTALL_DIR/.venv/requirements.installed"
+  (cd "$INSTALL_DIR" && uv sync --frozen --no-dev)
+  cp "$INSTALL_DIR/uv.lock" "$INSTALL_DIR/.venv/uv.lock.installed"
 fi
 
 # 4. .env (preserve existing)

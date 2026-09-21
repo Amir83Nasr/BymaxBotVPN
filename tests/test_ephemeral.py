@@ -1,4 +1,5 @@
 """Ephemeral link + user binding flow (offline)."""
+
 from __future__ import annotations
 
 import os

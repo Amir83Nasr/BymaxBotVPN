@@ -34,13 +34,21 @@ Persian-language UI using `getUpdates` long-polling.
 ## Layout
 
 ```
-vpnmeter/         # all source (one package, one runtime dep: requests + segno)
+vpnmeter/         # all source (one package; runtime deps: requests + segno)
   config.py       # typed env-driven config
   db.py           # SQLite schema + thread-safe access
   pivpn.py        # AUDITED subprocess wrapper (no shell, name allowlist)
   meter.py        # counter sampling + billing + cap enforcement
   tg.py           # thin Telegram Bot API client (getUpdates)
-  bot.py          # dispatcher: menus, callbacks, admin flows
+  bot/            # Telegram UI: Bot facade + one mixin per area
+    core.py       # polling loop, metering thread, dispatch
+    users.py      # status, config, QR, history, invoice
+    profiles.py   # per-profile views
+    payments.py   # self-confirm payment
+    admin.py      # users, caps, payments, blocks, configs, links
+    flows.py      # text-input state machine
+    helpers.py    # billing math, peer sync, offset persistence
+    callbacks.py  # callback prefixes + conversation states
   i18n.py         # all Persian strings
   timeutil.py     # Asia/Tehran periods, byte formatting
   links.py        # ephemeral token issuance
@@ -76,7 +84,7 @@ Set `SERVICE_USER` before running if your login user is not `ubuntu`.
 
 The installer is idempotent. It will:
 1. Create `/var/lib/vpn-metering` (SQLite home).
-2. Sync code to `/opt/vpn-metering`, build a venv, install `requests` + `segno`.
+2. Sync code to `/opt/vpn-metering`, run `uv sync` (`requests` + `segno`).
 3. Install the sudoers allowlist and systemd unit.
 4. Create `/opt/vpn-metering/.env` from `deploy/env.example` on first run
    (edit `ADMIN_IDS` then re-run).
@@ -87,8 +95,7 @@ Logs: `sudo journalctl -u vpn-metering -f`.
 ## Local development
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
-.venv/bin/pytest -q
+uv sync && uv run pytest -q
 ```
 
 Tests are fully offline (fakes for pivpn/wg, temp SQLite).

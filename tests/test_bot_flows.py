@@ -1,4 +1,5 @@
 """Bot flow tests: profile isolation, self-confirm payment, monthly notices."""
+
 from __future__ import annotations
 
 import os
@@ -13,12 +14,23 @@ from vpnmeter.config import Config
 def _cfg(db_path: str) -> Config:
     return Config(
         bot_token="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11",
-        admin_ids=(1,), proxy_url="", poll_timeout=1,
-        support_handle="support", data_dir="/tmp", db_path=db_path,
-        state_path="/tmp/s", pivpn_bin="/bin/true", wg_bin="/bin/true",
-        configs_dir="/tmp", price_per_gb_toman=10_000, billing_day=1,
-        enforce_pay_before_use=True, block_exempt_owner_prefixes=(),
-        cap_default_gb=0, meter_interval_sec=1, ephemeral_ttl_hours=168,
+        admin_ids=(1,),
+        proxy_url="",
+        poll_timeout=1,
+        support_handle="support",
+        data_dir="/tmp",
+        db_path=db_path,
+        state_path="/tmp/s",
+        pivpn_bin="/bin/true",
+        wg_bin="/bin/true",
+        configs_dir="/tmp",
+        price_per_gb_toman=10_000,
+        billing_day=1,
+        enforce_pay_before_use=True,
+        block_exempt_owner_prefixes=(),
+        cap_default_gb=0,
+        meter_interval_sec=1,
+        ephemeral_ttl_hours=168,
         log_level="DEBUG",
     )
 
@@ -55,10 +67,12 @@ def _bot():
     bot = Bot(_cfg(db_path), dry_run_pivpn=True)
     bot._bot_username = "example_bot"
     bot.pivpn = FakePivpn()
-    bot.pivpn.add_test_peer("amir.nasr-m1", "K1", "10.164.29.10",
-                            cfg="Address = 10.164.29.10/32\n")
-    bot.pivpn.add_test_peer("amir.nasr-m2", "K2", "10.164.29.11",
-                            cfg="Address = 10.164.29.11/32\n")
+    bot.pivpn.add_test_peer(
+        "amir.nasr-m1", "K1", "10.164.29.10", cfg="Address = 10.164.29.10/32\n"
+    )
+    bot.pivpn.add_test_peer(
+        "amir.nasr-m2", "K2", "10.164.29.11", cfg="Address = 10.164.29.11/32\n"
+    )
     bot.db.upsert_peer("amir.nasr-m1", "K1", "10.164.29.10", 1)
     bot.db.upsert_peer("amir.nasr-m2", "K2", "10.164.29.11", 1)
     bot.db.upsert_peer("other-m1", "K3", "10.164.29.20", 1)
@@ -77,7 +91,7 @@ def test_self_confirm_payment_zeroes_prev_month():
     bot = _bot()
     user = bot.db.get_user(100)
     prev = timeutil.previous_period(timeutil.current_period())
-    bot.db.add_month_delta("amir.nasr-m1", prev, 1024 ** 3, 0)
+    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
     bot._pay_confirm(100, user, step=1)
     assert "آیا" in bot.tg.messages[-1][1]
     bot._pay_confirm(100, user, step=2)
@@ -87,9 +101,8 @@ def test_self_confirm_payment_zeroes_prev_month():
 
 def test_monthly_notice_sends_once_per_period():
     bot = _bot()
-    user = bot.db.get_user(100)
     prev = timeutil.previous_period(timeutil.current_period())
-    bot.db.add_month_delta("amir.nasr-m1", prev, 1024 ** 3, 0)
+    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
     bot._maybe_send_monthly_notices()
     sent = len(bot.tg.messages)
     assert sent > 0
@@ -102,8 +115,8 @@ def test_lifetime_due_counts_all_months():
     prev = timeutil.previous_period(timeutil.current_period())
     prev2 = timeutil.previous_period(prev)
     # two months, 1 GiB each => lifetime 2 GiB => 20,000 T
-    bot.db.add_month_delta("amir.nasr-m1", prev2, 1024 ** 3, 0)
-    bot.db.add_month_delta("amir.nasr-m1", prev, 1024 ** 3, 0)
+    bot.db.add_month_delta("amir.nasr-m1", prev2, 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
     assert bot._lifetime_due("amir.nasr") == 20_000
     # one 10,000 payment should leave lifetime due at 10,000
     bot.db.add_owner_payment("amir.nasr", prev, 10_000, 1, 1)

@@ -3,10 +3,11 @@
 All user-facing copy lives here. Keep keys stable
 only edit values.
 """
+
 from __future__ import annotations
 
 STR = {
-    # ---- generic ----
+    # ── GENERIC ───────────────────────────────────────────────
     "back": "🔙 بازگشت",
     "cancel": "❌ لغو",
     "yes": "بله",
@@ -15,38 +16,28 @@ STR = {
     "error": "⚠️ خطایی رخ داد. لطفاً دوباره تلاش کنید.",
     "not_authorized": "🚫 دسترسی غیرمجاز.",
     "unknown_command": "دستور ناشناخته. از دکمه‌ها استفاده کنید.",
-
-    # ---- start / ephemeral ----
+    # ── START / EPHEMERAL ─────────────────────────────────────
     "welcome_unbound": (
         "سلام! 👋\n"
         "به ربات مدیریت VPN خوش آمدید.\n"
         "برای شروع، لینک اختصاصی که از مدیر دریافت کرده‌اید را باز کنید."
     ),
     "welcome_user": (
-        "سلام {name} عزیز! 👋\n"
-        "پیکربندی شما: `{peer}`\n"
-        "از منوی زیر استفاده کنید."
+        "سلام {name} عزیز! 👋\nپیکربندی شما: `{peer}`\nاز منوی زیر استفاده کنید."
     ),
-    "welcome_admin": (
-        "سلام مدیر گرامی 👋\n"
-        "حالت: مدیر\n"
-        "از منوی مدیریت استفاده کنید."
-    ),
+    "welcome_admin": ("سلام مدیر گرامی 👋\nحالت: مدیر\nاز منوی مدیریت استفاده کنید."),
     "link_expired": (
-        "🔴 این لینک منقضی شده یا قبلاً استفاده شده است.\n"
-        "لطفاً از مدیر لینک جدید بگیرید."
+        "🔴 این لینک منقضی شده یا قبلاً استفاده شده است.\nلطفاً از مدیر لینک جدید بگیرید."
     ),
     "link_bound": "✅ حساب شما با موفقیت به پیکربندی `{peer}` متصل شد.",
-
-    # ---- user menu ----
+    # ── USER MENU ─────────────────────────────────────────────
     "menu_status": "📊 وضعیت مصرف",
     "menu_my_config": "📥 دریافت کانفیگ",
     "menu_usage": "📈 گزارش مصرف",
     "menu_invoice": "🧾 صورت‌حساب",
     "menu_support": "🆘 پشتیبانی",
     "menu_profiles": "📱 پروفایل‌ها",
-
-    # ---- admin menu ----
+    # ── ADMIN MENU ────────────────────────────────────────────
     "menu_admin": "🛠 پنل مدیریت",
     "admin_add_user": "➕ افزودن کاربر",
     "admin_list_users": "👥 لیست کاربران",
@@ -57,8 +48,7 @@ STR = {
     "admin_record_payment": "💰 ثبت پرداخت",
     "admin_toggle_block": "🚫 مسدود/آزاد سازی",
     "admin_reload": "🔄 همگام‌سازی با pivpn",
-
-    # ---- status / usage ----
+    # ── STATUS / USAGE ────────────────────────────────────────
     "status_title": "📊 وضعیت فعلی\n",
     "status_period": "📅 ماه جاری: {period}",
     "status_used": "⬇️ دریافت: {rx}\n⬆️ ارسال: {tx}",
@@ -71,8 +61,7 @@ STR = {
     "status_blocked": "🔴 حساب مسدود شده است (سقف یا بدهی).",
     "status_active": "🟢 فعال",
     "status_per_profile": "• {label}: {total}",
-
-    # ---- profiles ----
+    # ── PROFILES ──────────────────────────────────────────────
     "profiles_title": "📱 پروفایل‌های شما:",
     "profile_open": "`{name}`",
     "profile_actions_title": "پروفایل `{name}`",
@@ -85,13 +74,11 @@ STR = {
     "profile_rename_ok": "✅ نام پروفایل به `{label}` تغییر کرد.",
     "profile_no_data": "برای این پروفایل هنوز داده‌ای ثبت نشده است.",
     "profile_label": "`{label}` ({name})",
-
-    # ---- config ----
+    # ── CONFIG ────────────────────────────────────────────────
     "config_caption": "📥 فایل کانفیگ WireGuard شما (محرمانه است، آن را به اشتراک نگذارید):",
     "config_missing": "🔴 فایل کانفیگ یافت نشد. با مدیر تماس بگیرید.",
     "config_qr": "📱 برای دریافت QR کد، دکمه زیر را بزنید:",
-
-    # ---- invoice ----
+    # ── INVOICE ───────────────────────────────────────────────
     "invoice_title": "🧾 صورت‌حساب {period}",
     "invoice_used_gb": "مصرف: {gb} گیگابایت",
     "invoice_unit_price": "نرخ: {price} تومان / گیگ",
@@ -103,11 +90,9 @@ STR = {
     "invoice_payment_row": "• {amount} تومان ({gb} گیگ) — {date}",
     "invoice_no_payments": "• پرداختی ثبت نشده است.",
     "invoice_prev_due": "ماه قبل {period}: {due} تومان مانده.",
-
-    # ---- self-confirm payment ----
+    # ── SELF-CONFIRM PAYMENT ──────────────────────────────────
     "pay_confirm_step1": (
-        "بدهی ماه {period} شما {due} تومان است.\n"
-        "آیا این مبلغ را پرداخت کرده‌اید؟"
+        "بدهی ماه {period} شما {due} تومان است.\nآیا این مبلغ را پرداخت کرده‌اید؟"
     ),
     "pay_confirm_btn1": "✅ پرداخت کردم",
     "pay_confirm_btn2": "بله، مطمئنم پرداخت کردم",
@@ -116,24 +101,21 @@ STR = {
     "pay_confirmed": "✅ پرداخت ماه {period} ثبت شد و بدهی شما صفر شد. ممنون!",
     "pay_already_settled": "✅ بدهی ماه {period} شما قبلاً تسویه شده است.",
     "pay_self_note": "تأیید پرداخت توسط کاربر",
-
-    # ---- monthly billing notice ----
+    # ── MONTHLY BILLING NOTICE ────────────────────────────────
     "monthly_notice_title": "🧾 صورتحساب ماه {period}",
     "monthly_notice_body": (
         "مصرف ماه {period}: {used}\n"
         "مبلغ قابل پرداخت: {due} تومان\n\n"
         "اگر این مبلغ را پرداخت کرده‌اید، روی دکمه زیر بزنید تا بدهی شما صفر شود."
     ),
-
-    # ---- pay-before-continue ----
+    # ── PAY-BEFORE-CONTINUE ───────────────────────────────────
     "pay_required_notice": (
         "🔴 ماه جدید آغاز شده اما ماه قبل هنوز تسویه نشده است.\n"
         "طبق تنظیمات مدیر، تا "
         "پرداخت صورت‌حساب ماه قبل، دسترسی شما متوقف می‌شود.\n"
         "مبلغ بدهی: {due} تومان"
     ),
-
-    # ---- admin flows ----
+    # ── ADMIN / FLOWS ─────────────────────────────────────────
     "admin_prompt_name": "نام کاربر جدید را وارد کنید (فقط حروف لاتین، عدد، نقطه، خط تیره):",
     "admin_prompt_cap": "سقف حجم این کاربر به گیگابایت وارد کنید (0 = نامحدود):",
     "admin_prompt_payment_amount": "مبلغ پرداختی به تومان را وارد کنید:",
@@ -142,7 +124,6 @@ STR = {
     "admin_prompt_link_peer": "کاربری که برایش لینک موقت می‌سازید را انتخاب کنید:",
     "admin_prompt_set_cap_peer": "کاربر مورد نظر را انتخاب کنید:",
     "admin_prompt_block_peer": "کاربر مورد نظر را انتخاب کنید:",
-
     "admin_add_ok": "✅ کاربر `{name}` با موفقیت ساخته شد.",
     "admin_add_fail": "🔴 ساخت کاربر ناموفق بود:\n`{err}`",
     "admin_link_ok": "🔗 لینک موقت (انقضا {ttl} ساعت):\n{url}",
@@ -152,20 +133,17 @@ STR = {
     "admin_reload_ok": "✅ {n} کاربر از pivpn همگام‌سازی شد.",
     "admin_no_users": "هیچ کاربری ثبت نشده است.",
     "admin_pick_user": "کاربر را انتخاب کنید:",
-
-    # ---- reports ----
+    # ── REPORTS ───────────────────────────────────────────────
     "report_monthly_title": "📈 گزارش ماهانه {period}",
     "report_row": "`{name}` — {used} — بدهی: {due} تومان",
     "report_summary": "🧮 مجموع: {total_gb} گیگ — درآمد متوقع: {revenue} تومان",
-
-    # ---- support ----
+    # ── SUPPORT ───────────────────────────────────────────────
     "support_text": (
         "🆘 برای پشتیبانی با مدیر تماس بگیرید:\n"
         "آیدی تلگرام: {admin_handle}\n"
         "یا از طریق همین ربات پیام بگذارید."
     ),
-
-    # ---- admin: add profile ----
+    # ── ADMIN / ADD PROFILE ───────────────────────────────────
     "admin_add_profile": "➕ افزودن پروفایل",
     "admin_prompt_add_profile_owner": "برای کدام کاربر پروفایل جدید بسازم؟",
     "admin_profile_added": (

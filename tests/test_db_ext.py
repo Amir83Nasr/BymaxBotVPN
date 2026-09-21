@@ -1,4 +1,5 @@
 """DB extensions: pruning, display_name, blocked_reason, owner payments."""
+
 from __future__ import annotations
 
 import os
@@ -15,11 +16,11 @@ def _db():
 def test_prune_usage_points_keeps_recent_and_latest_per_peer():
     db = _db()
     db.upsert_peer("alice", "KA", "10.1.1.2", 1)
-    for i in range(1, 6):                     # ts=1..5 (old)
+    for i in range(1, 6):  # ts=1..5 (old)
         db.record_usage_point("alice", 1000 * i, 0, ts=i)
     db.record_usage_point("alice", 999999, 0, ts=999)  # latest baseline
     removed = db.prune_usage_points(cutoff_ts=3)
-    assert removed == 2                       # ts=1,2 dropped; 999 kept
+    assert removed == 2  # ts=1,2 dropped; 999 kept
     rows = db.list_usage_points("alice")
     ts = [r[0] for r in rows]
     assert 3 in ts and 4 in ts and 5 in ts and 999 in ts

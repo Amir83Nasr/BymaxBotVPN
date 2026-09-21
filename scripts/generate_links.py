@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Generate one ephemeral Telegram start link per owner account."""
+
 from __future__ import annotations
 
 import argparse
@@ -16,15 +17,21 @@ from vpnmeter.tg import Telegram
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="", help="CSV output path")
-    parser.add_argument("--messages-out", default="", help="copy/paste message text output path")
+    parser.add_argument(
+        "--messages-out", default="", help="copy/paste message text output path"
+    )
     parser.add_argument("--ttl-hours", type=int, default=0)
-    parser.add_argument("--bot-username", default="", help="Telegram bot username without @")
+    parser.add_argument(
+        "--bot-username", default="", help="Telegram bot username without @"
+    )
     args = parser.parse_args()
 
     cfg = Config.from_env()
     db = DB(cfg.db_path)
     ttl = args.ttl_hours or cfg.ephemeral_ttl_hours
-    bot_username = args.bot_username or Telegram(cfg.bot_token, cfg.proxy_url).me()["username"]
+    bot_username = (
+        args.bot_username or Telegram(cfg.bot_token, cfg.proxy_url).me()["username"]
+    )
     rows: list[dict[str, str]] = []
     for owner_id in db.list_owner_ids():
         representative = db.representative_peer_for_owner(owner_id)
@@ -36,23 +43,29 @@ def main() -> int:
         profiles = " ".join(peer.name for peer in peers)
         link = build_link(bot_username, token)
         message = _message(owner_id, profiles, link, ttl, cfg.price_per_gb_toman)
-        rows.append({
-            "owner_id": owner_id,
-            "profiles": profiles,
-            "link": link,
-            "message": message,
-        })
+        rows.append(
+            {
+                "owner_id": owner_id,
+                "profiles": profiles,
+                "link": link,
+                "message": message,
+            }
+        )
     db.close()
 
     out = args.out
     if out:
         os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
         with open(out, "w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=["owner_id", "profiles", "link", "message"])
+            writer = csv.DictWriter(
+                handle, fieldnames=["owner_id", "profiles", "link", "message"]
+            )
             writer.writeheader()
             writer.writerows(rows)
     else:
-        writer = csv.DictWriter(sys.stdout, fieldnames=["owner_id", "profiles", "link", "message"])
+        writer = csv.DictWriter(
+            sys.stdout, fieldnames=["owner_id", "profiles", "link", "message"]
+        )
         writer.writeheader()
         writer.writerows(rows)
     if args.messages_out:
@@ -66,7 +79,9 @@ def main() -> int:
     return 0
 
 
-def _message(owner_id: str, profiles: str, link: str, ttl_hours: int, price_per_gb: int) -> str:
+def _message(
+    owner_id: str, profiles: str, link: str, ttl_hours: int, price_per_gb: int
+) -> str:
     return (
         "سلام.\n"
         "این لینک اختصاصی مدیریت VPN شماست:\n"

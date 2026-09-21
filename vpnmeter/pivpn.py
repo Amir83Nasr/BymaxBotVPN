@@ -12,6 +12,7 @@ Design constraints (security):
     the deployment installs a tight sudoers rule that allows ONLY the exact
     pivpn commands this module emits (see deploy/50-vpn-metering-sudoers).
 """
+
 from __future__ import annotations
 
 import logging
@@ -61,17 +62,23 @@ class LiveTransfer:
 
 
 class Pivpn:
-    def __init__(self, pivpn_bin: str, wg_bin: str, configs_dir: str,
-                 *, use_sudo: bool = True, timeout_add: int = 30) -> None:
+    def __init__(
+        self,
+        pivpn_bin: str,
+        wg_bin: str,
+        configs_dir: str,
+        *,
+        use_sudo: bool = True,
+        timeout_add: int = 30,
+    ) -> None:
         self._pivpn = pivpn_bin
         self._wg = wg_bin
         self._configs_dir = configs_dir
         self._use_sudo = use_sudo
         self._timeout_add = timeout_add
 
-    # ---- low-level runner (allowlisted) ----
-    def _run(self, argv: list[str], *, timeout: int = 15,
-             check: bool = True) -> str:
+    # ── LOW-LEVEL RUNNER / ALLOWLISTED ────────────────────────
+    def _run(self, argv: list[str], *, timeout: int = 15, check: bool = True) -> str:
         log.debug("run %s", argv)
         try:
             proc = subprocess.run(
@@ -87,9 +94,7 @@ class Pivpn:
             raise PivpnError(f"timeout running {argv[0]}") from exc
         if check and proc.returncode != 0:
             stderr = (proc.stderr or "").strip()
-            raise PivpnError(
-                f"{argv[0]} exit {proc.returncode}: {stderr[:300]}"
-            )
+            raise PivpnError(f"{argv[0]} exit {proc.returncode}: {stderr[:300]}")
         return proc.stdout
 
     def _pivpn_argv(self, subcmd: list[str]) -> list[str]:
@@ -102,7 +107,7 @@ class Pivpn:
         argv += subcmd
         return argv
 
-    # ---- read-only pivpn parsing ----
+    # ── READ-ONLY PIVPN PARSING ───────────────────────────────
     def list_peers(self) -> list[PeerInfo]:
         """Parse `pivpn -l`. Falls back gracefully on empty output."""
         out = self._run(self._pivpn_argv(["-l"]), timeout=20)
@@ -115,11 +120,15 @@ class Pivpn:
 
     def wg_show(self) -> list[LiveTransfer]:
         """Parse `wg show all dump` — the authoritative cumulative counter source."""
-        argv = (["sudo", "-n", self._wg] if self._use_sudo else [self._wg]) + ["show", "all", "dump"]
+        argv = (["sudo", "-n", self._wg] if self._use_sudo else [self._wg]) + [
+            "show",
+            "all",
+            "dump",
+        ]
         out = self._run(argv, timeout=15)
         return _parse_wg_dump(out)
 
-    # ---- config file (private keys stripped) ----
+    # ── CONFIG FILE ───────────────────────────────────────────
     def read_client_config(self, name: str) -> str:
         """Read a client's .conf from disk, stripping all secret material.
 
@@ -132,9 +141,10 @@ class Pivpn:
         assert_name(name)
         # No shell. Direct read.
         import os
+
         path = os.path.join(self._configs_dir, f"{name}.conf")
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 return f.read()
         except FileNotFoundError as exc:
             raise PivpnError(f"config not found for peer {name!r}") from exc
@@ -159,7 +169,7 @@ class Pivpn:
                 return peer.allowed_ip
         raise PivpnError(f"peer {name!r} not present in pivpn -l")
 
-    # ---- mutating commands (sudo-allowlisted on the server) ----
+    # ── MUTATING COMMANDS ─────────────────────────────────────
     def add(self, name: str) -> str:
         """`pivpn -a -n <name>` (non-interactive).
 
@@ -169,8 +179,9 @@ class Pivpn:
         assert_name(name)
         if len(name) > 15:
             raise PivpnError("pivpn names cannot be longer than 15 characters")
-        return self._run(self._pivpn_argv(["-a", "-n", name]),
-                         timeout=self._timeout_add)
+        return self._run(
+            self._pivpn_argv(["-a", "-n", name]), timeout=self._timeout_add
+        )
 
     def remove(self, name: str) -> str:
         assert_name(name)
@@ -186,11 +197,21 @@ class Pivpn:
         return self._run(self._pivpn_argv(["-on", "-n", name]), timeout=30)
 
 
-# --------------------------- parsers (pure) ---------------------------
+# ── PARSERS / PURE ────────────────────────────────────────
 
 _MONTHS = {
-    "Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
-    "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,
+    "Jan": 1,
+    "Feb": 2,
+    "Mar": 3,
+    "Apr": 4,
+    "May": 5,
+    "Jun": 6,
+    "Jul": 7,
+    "Aug": 8,
+    "Sep": 9,
+    "Oct": 10,
+    "Nov": 11,
+    "Dec": 12,
 }
 
 
@@ -211,25 +232,24 @@ def _parse_pivpn_list(text: str) -> list[PeerInfo]:
             continue
         # a real row: name key date...
         # date may contain commas; split on first whitespace runs.
-        m = re.match(
-            r"^([A-Za-z0-9._-]+)\s+([A-Za-z0-9+/=]{43,44})\s+(.+)$", stripped
-        )
+        m = re.match(r"^([A-Za-z0-9._-]+)\s+([A-Za-z0-9+/=]{43,44})\s+(.+)$", stripped)
         if not m:
             continue
         name, key, datestr = m.group(1), m.group(2), m.group(3)
         allowed_ip = ""  # pivpn -l doesn't carry AllowedIPs; fill from wg later
         created_at = _parse_pivpn_date(datestr)
-        out.append(PeerInfo(name=name, public_key=key, allowed_ip=allowed_ip,
-                            created_at=created_at))
+        out.append(
+            PeerInfo(
+                name=name, public_key=key, allowed_ip=allowed_ip, created_at=created_at
+            )
+        )
     return out
 
 
 def _parse_pivpn_date(s: str) -> int:
     """'18 Dec 2024, 01:16, +0330' -> unix ts (best-effort, local)."""
     try:
-        m = re.match(
-            r"(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4}),\s+(\d{1,2}):(\d{2})", s
-        )
+        m = re.match(r"(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4}),\s+(\d{1,2}):(\d{2})", s)
         if not m:
             return int(time.time())
         d = int(m.group(1))
@@ -238,6 +258,7 @@ def _parse_pivpn_date(s: str) -> int:
         hh = int(m.group(4))
         mm = int(m.group(5))
         import calendar
+
         return int(calendar.timegm((y, mon, d, hh, mm, 0, 0, 0, 0)))
     except Exception:
         return int(time.time())
@@ -254,8 +275,15 @@ def _human_to_bytes(s: str) -> int:
     num = float(m.group(1))
     unit = (m.group(2) or "B").upper()
     mult = {
-        "B": 1, "KIB": 1024, "MIB": 1024**2, "GIB": 1024**3, "TIB": 1024**4,
-        "KB": 1000, "MB": 1000**2, "GB": 1000**3, "TB": 1000**4,
+        "B": 1,
+        "KIB": 1024,
+        "MIB": 1024**2,
+        "GIB": 1024**3,
+        "TIB": 1024**4,
+        "KB": 1000,
+        "MB": 1000**2,
+        "GB": 1000**3,
+        "TB": 1000**4,
     }.get(unit, 1)
     return int(num * mult)
 
@@ -283,9 +311,16 @@ def _parse_pivpn_connected(text: str) -> list[LiveTransfer]:
             continue
         rx = _human_to_bytes(parts[3])
         tx = _human_to_bytes(parts[4])
-        out.append(LiveTransfer(name=name, public_key="", allowed_ip=virt_ip,
-                                rx_bytes=rx, tx_bytes=tx,
-                                last_handshake_ts=0))
+        out.append(
+            LiveTransfer(
+                name=name,
+                public_key="",
+                allowed_ip=virt_ip,
+                rx_bytes=rx,
+                tx_bytes=tx,
+                last_handshake_ts=0,
+            )
+        )
     return out
 
 
@@ -309,7 +344,14 @@ def _parse_wg_dump(text: str) -> list[LiveTransfer]:
             hs_i = int(hs)
         except ValueError:
             continue
-        out.append(LiveTransfer(name="", public_key=pub, allowed_ip=ip,
-                                rx_bytes=rx_i, tx_bytes=tx_i,
-                                last_handshake_ts=hs_i))
+        out.append(
+            LiveTransfer(
+                name="",
+                public_key=pub,
+                allowed_ip=ip,
+                rx_bytes=rx_i,
+                tx_bytes=tx_i,
+                last_handshake_ts=hs_i,
+            )
+        )
     return out

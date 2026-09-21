@@ -4,6 +4,7 @@ No file is ever read with elevated privileges
 everything the bot needs comes
 from the process environment (set by the systemd unit / EnvironmentFile).
 """
+
 from __future__ import annotations
 
 import json
@@ -75,16 +76,14 @@ class Config:
     log_level: str
 
     @classmethod
-    def from_env(cls) -> "Config":
+    def from_env(cls) -> Config:
         token = _env("BOT_TOKEN", "")
         if not token:
             raise SystemExit("BOT_TOKEN is required")
 
         admin_raw = _env("ADMIN_IDS", "")
         admins: tuple[int, ...] = tuple(
-            int(x.strip())
-            for x in admin_raw.split(",")
-            if x.strip().isdigit()
+            int(x.strip()) for x in admin_raw.split(",") if x.strip().isdigit()
         )
         if not admins:
             raise SystemExit("ADMIN_IDS must contain at least one numeric telegram id")

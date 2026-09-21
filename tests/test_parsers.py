@@ -1,11 +1,17 @@
 """Parser tests: pivpn -l / -c and wg show dump (offline, pure functions)."""
+
 from __future__ import annotations
 
-from vpnmeter.pivpn import (
-    _parse_pivpn_connected, _parse_pivpn_list, _parse_wg_dump,
-    _human_to_bytes, assert_name, PivpnError,
-)
 import pytest
+
+from vpnmeter.pivpn import (
+    PivpnError,
+    _human_to_bytes,
+    _parse_pivpn_connected,
+    _parse_pivpn_list,
+    _parse_wg_dump,
+    assert_name,
+)
 
 
 def test_parse_pivpn_list_strips_color_and_underlines():
@@ -33,9 +39,9 @@ def test_parse_pivpn_connected_parses_units():
     out = _parse_pivpn_connected(txt)
     assert len(out) == 2
     assert out[0].name == "alice-lap1"
-    assert out[0].rx_bytes == int(2.9 * 1024 ** 3)
-    assert out[0].tx_bytes == int(7.3 * 1024 ** 3)
-    assert out[1].rx_bytes == 176 * 1024 ** 2
+    assert out[0].rx_bytes == int(2.9 * 1024**3)
+    assert out[0].tx_bytes == int(7.3 * 1024**3)
+    assert out[1].rx_bytes == 176 * 1024**2
 
 
 def test_wg_dump_parses_tab_separated():
@@ -52,20 +58,32 @@ def test_wg_dump_parses_tab_separated():
     assert peer[0].tx_bytes == 886046469
 
 
-@pytest.mark.parametrize("s,expected", [
-    ("0B", 0), ("176MiB", 176 * 1024 ** 2), ("2.9GiB", int(2.9 * 1024 ** 3)),
-    ("7.3GiB", int(7.3 * 1024 ** 3)), ("1TiB", 1024 ** 4), ("512B", 512),
-])
+@pytest.mark.parametrize(
+    "s,expected",
+    [
+        ("0B", 0),
+        ("176MiB", 176 * 1024**2),
+        ("2.9GiB", int(2.9 * 1024**3)),
+        ("7.3GiB", int(7.3 * 1024**3)),
+        ("1TiB", 1024**4),
+        ("512B", 512),
+    ],
+)
 def test_human_to_bytes(s, expected):
     assert _human_to_bytes(s) == expected
 
 
-@pytest.mark.parametrize("bad", ["", "evil; rm -rf /", "name with space", "دلتا", "../etc", "a" * 81, "has/slash"])
+@pytest.mark.parametrize(
+    "bad",
+    ["", "evil; rm -rf /", "name with space", "دلتا", "../etc", "a" * 81, "has/slash"],
+)
 def test_assert_name_rejects_evil(bad):
     with pytest.raises(PivpnError):
         assert_name(bad)
 
 
-@pytest.mark.parametrize("ok", ["alice", "alice-lap1", "user_1", "a.b.c", "X" * 15, "moj.rezaei-m-1"])
+@pytest.mark.parametrize(
+    "ok", ["alice", "alice-lap1", "user_1", "a.b.c", "X" * 15, "moj.rezaei-m-1"]
+)
 def test_assert_name_accepts_good(ok):
     assert assert_name(ok) == ok
