@@ -68,7 +68,7 @@ Architecture: see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **No `shell=True`** anywhere. Every subprocess argv is built from a fixed
   allowlist of flags in `vpnmeter/pivpn.py`.
 - **Peer-name validation**: `^[A-Za-z0-9._-]{1,15}$` before any argv placement.
-- **Sudoers allowlist** (`docs/deploy/50-vpn-metering-sudoers`): the bot user can run
+- **Sudoers allowlist** (`deploy/50-vpn-metering-sudoers`): the bot user can run
   *only* the exact `pivpn`/`wg` read + state commands, nothing else.
 - **Systemd model**: the service runs as an unprivileged service user. Systemd
   sandbox options are intentionally avoided because they set no-new-privileges

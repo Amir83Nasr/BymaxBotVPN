@@ -42,8 +42,8 @@ fi
 
 # 4. .env (preserve existing)
 if [[ ! -f "$INSTALL_DIR/.env" ]]; then
-  if [[ -f "$INSTALL_DIR/docs/deploy/env.example" ]]; then
-    cp "$INSTALL_DIR/docs/deploy/env.example" "$INSTALL_DIR/.env"
+  if [[ -f "$INSTALL_DIR/deploy/env.example" ]]; then
+    cp "$INSTALL_DIR/deploy/env.example" "$INSTALL_DIR/.env"
     log "IMPORTANT: edit $INSTALL_DIR/.env (set ADMIN_IDS) then re-run."
   fi
 else
@@ -52,13 +52,13 @@ fi
 
 # 5. sudoers (tight allowlist)
 log "installing sudoers"
-sudo sed "s/\bvpnbot\b/$SERVICE_USER/g" "$INSTALL_DIR/docs/deploy/50-vpn-metering-sudoers" | sudo tee /etc/sudoers.d/50-vpn-metering >/dev/null
+sudo sed "s/\bvpnbot\b/$SERVICE_USER/g" "$INSTALL_DIR/deploy/50-vpn-metering-sudoers" | sudo tee /etc/sudoers.d/50-vpn-metering >/dev/null
 sudo chmod 440 /etc/sudoers.d/50-vpn-metering
 sudo visudo -cf /etc/sudoers.d/50-vpn-metering >/dev/null
 
 # 6. systemd unit
 log "installing systemd unit"
-sed "s/^# *User=.*/User=$SERVICE_USER/;s/^# *Group=.*/Group=$SERVICE_USER/" "$INSTALL_DIR/docs/deploy/vpn-metering.service" | sudo tee /etc/systemd/system/vpn-metering.service >/dev/null
+sed "s/^# *User=.*/User=$SERVICE_USER/;s/^# *Group=.*/Group=$SERVICE_USER/" "$INSTALL_DIR/deploy/vpn-metering.service" | sudo tee /etc/systemd/system/vpn-metering.service >/dev/null
 sudo systemctl daemon-reload
 
 # 7. Validate env before enabling

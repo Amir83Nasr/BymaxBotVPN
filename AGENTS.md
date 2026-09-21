@@ -7,7 +7,8 @@ Persian-language Telegram bot that manages a PiVPN/WireGuard server (brand: با
 - `vpnmeter/` — all source code (single importable package)
 - `tests/` — pytest tests, safe to run offline (no network, no sudo)
 - `scripts/` — deployment + maintenance helpers
-- `docs/` — ARCHITECTURE.md, CHANGELOG.md, deploy/ (systemd unit, sudoers)
+- `docs/` — ARCHITECTURE.md, CHANGELOG.md
+- `deploy/` — systemd unit, sudoers, env.example
 - `public/` — brand assets (icons/ SVG + images/ PNG)
 
 ## Tooling

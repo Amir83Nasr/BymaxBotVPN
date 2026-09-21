@@ -8,7 +8,7 @@ Single-process Python bot. One Telegram polling loop + one metering thread. SQLi
 
 - `Bot.start()` (`vpnmeter/bot/core.py`): `getMe` + `setMyCommands`, `_reload_peers()`, spawn `meter` thread, enter `getUpdates` long-poll loop.
 - `Bot._meter_loop()`: every `METER_INTERVAL_SEC` runs `Meter.tick()`, cap/unpaid enforcement, weekly `usage_points` prune, monthly billing notice, ephemeral cleanup. Sleeps in 1s slices so `stop()` is responsive.
-- `ExecStop=snapshot` (`docs/deploy/vpn-metering.service`): one final `Meter.tick()` before shutdown so deltas are not lost.
+- `ExecStop=snapshot` (`deploy/vpn-metering.service`): one final `Meter.tick()` before shutdown so deltas are not lost.
 - `getUpdates` offset persisted to `STATE_PATH` (`helpers._load_offset/_save_offset`).
 
 ## Layers
@@ -75,7 +75,7 @@ due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid_ow
 - Secrets stripped: parsers keep public keys / AllowedIPs / counters only; `.conf` relayed verbatim to owner alone, never logged.
 - `wg show all dump` is the metering source (exact bytes). `pivpn -c` is display-only (human-rounded). `pivpn -l` is the peer roster source.
 - Counter resets (`cur < prev` after wg restart/re-handshake) count as `cur`, never negative (`meter._safe_delta`).
-- Sudo boundary is `docs/deploy/50-vpn-metering-sudoers`: only the exact commands above. Systemd unit sets no sandbox flags that imply `no-new-privileges`, else `sudo -n` breaks.
+- Sudo boundary is `deploy/50-vpn-metering-sudoers`: only the exact commands above. Systemd unit sets no sandbox flags that imply `no-new-privileges`, else `sudo -n` breaks.
 
 ## Telegram UI
 
@@ -86,4 +86,4 @@ due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid_ow
 
 ## Deploy
 
-`scripts/install.sh` (idempotent): creates `/var/lib/vpn-metering`, syncs code to `/opt/vpn-metering`, `uv sync`, installs sudoers + unit from `docs/deploy/`, writes `.env` from example on first run, enables + starts service. Logs via `journalctl -u vpn-metering`. Tests (`tests/`, fakes for pivpn/wg, temp SQLite) run fully offline: `uv sync && uv run pytest -q`.
+`scripts/install.sh` (idempotent): creates `/var/lib/vpn-metering`, syncs code to `/opt/vpn-metering`, `uv sync`, installs sudoers + unit from `deploy/`, writes `.env` from example on first run, enables + starts service. Logs via `journalctl -u vpn-metering`. Tests (`tests/`, fakes for pivpn/wg, temp SQLite) run fully offline: `uv sync && uv run pytest -q`.
