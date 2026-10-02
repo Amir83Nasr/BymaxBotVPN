@@ -4,6 +4,7 @@ from __future__ import annotations
 
 # Callback prefixes (keep short — 64-byte limit)
 _CB_BACK = "back"
+_CB_USER = "usr"
 _CB_STATUS = "st"
 _CB_CONFIG = "cf"
 _CB_QR = "qr"

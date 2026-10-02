@@ -13,7 +13,7 @@ from ..config import Config
 from ..db import DB
 from ..meter import Meter
 from ..pivpn import Pivpn
-from ..tg import Telegram, TelegramError
+from ..tg import Soroush, Telegram, TelegramError
 from .callbacks import (
     _CB_ADMIN,
     _CB_ADMIN_ADD,
@@ -49,9 +49,62 @@ from .callbacks import (
     _CB_STATUS,
     _CB_SUPPORT,
     _CB_USAGE,
+    _CB_USER,
 )
 
 log = logging.getLogger(__name__)
+
+_BOT_COMMANDS = [
+    {"command": "start", "description": "🏠 منوی اصلی"},
+    {"command": "status", "description": "📊 وضعیت مصرف"},
+    {"command": "usage", "description": "📈 گزارش مصرف"},
+    {"command": "invoice", "description": "🧾 صورتحساب"},
+    {"command": "config", "description": "📥 دریافت کانفیگ"},
+    {"command": "support", "description": "🆘 پشتیبانی"},
+]
+
+
+def _namespaced(platform: str, update: dict[str, Any]) -> dict[str, Any]:
+    """Rewrite Soroush raw-positive ids to negative namespace ids.
+
+    Telegram updates pass through untouched. Handlers then use one id
+    space: positive = Telegram, negative = Soroush. `Soroush.send_*`
+    converts back with abs() at the network boundary.
+    """
+    if platform != "soroush":
+        return update
+
+    def neg(v: Any) -> Any:
+        return -abs(v) if isinstance(v, int) and v else v
+
+    def _user(u: dict[str, Any]) -> dict[str, Any]:
+        u = dict(u)
+        if "id" in u:
+            u["id"] = neg(u["id"])
+        return u
+
+    def _msg(m: dict[str, Any]) -> dict[str, Any]:
+        m = dict(m)
+        if isinstance(m.get("chat"), dict):
+            chat = dict(m["chat"])
+            if "id" in chat:
+                chat["id"] = neg(chat["id"])
+            m["chat"] = chat
+        if isinstance(m.get("from"), dict):
+            m["from"] = _user(m["from"])
+        return m
+
+    u = dict(update)
+    if isinstance(u.get("message"), dict):
+        u["message"] = _msg(u["message"])
+    if isinstance(u.get("callback_query"), dict):
+        cq = dict(u["callback_query"])
+        if isinstance(cq.get("from"), dict):
+            cq["from"] = _user(cq["from"])
+        if isinstance(cq.get("message"), dict):
+            cq["message"] = _msg(cq["message"])
+        u["callback_query"] = cq
+    return u
 
 
 class CoreMixin:
@@ -65,6 +118,21 @@ class CoreMixin:
             use_sudo=not dry_run_pivpn,
         )
         self.tg = Telegram(cfg.bot_token, cfg.proxy_url, poll_timeout=cfg.poll_timeout)
+        # Optional second platform. Same handlers, swapped sender per update.
+        self.soroush: Soroush | None = (
+            Soroush(
+                cfg.soroush_bot_token,
+                cfg.soroush_proxy_url,
+                poll_timeout=cfg.poll_timeout,
+            )
+            if cfg.soroush_bot_token
+            else None
+        )
+        self._soroush_offset = (
+            self._load_offset_from(cfg.soroush_state_path) if self.soroush else 0
+        )
+        self._soroush_username = ""
+        self._send_lock = threading.Lock()
         self.meter = Meter(self.db, self.pivpn)
         self._state: dict[int, dict[str, Any]] = {}
         self._offset_path = cfg.state_path
@@ -74,38 +142,103 @@ class CoreMixin:
         self._dry_run = dry_run_pivpn
         self._last_prune_check = 0
 
+    # ── PLATFORM NAMESPACE ──────────────────────────────────
+    # Telegram ids stay positive; Soroush ids are stored negative
+    # (both raw ids are server-issued positives, so negation collides
+    # with nothing). DB column stays INTEGER, no migration.
+    @staticmethod
+    def _uid(platform: str, raw_id: int) -> int:
+        return -abs(raw_id) if platform == "soroush" else abs(raw_id)
+
+    def _is_admin(self, platform: str, raw_id: int) -> bool:
+        if platform == "soroush":
+            return raw_id in self.cfg.soroush_admin_ids
+        return raw_id in self.cfg.admin_ids
+
+    def _sender_for(self, uid: int) -> Telegram:
+        if uid < 0 and self.soroush is not None:
+            return self.soroush
+        return self.tg
+
+    def _dispatch_on(self, platform: str, update: dict[str, Any]) -> None:
+        sender = self.soroush if platform == "soroush" else self.tg
+        prev, self.tg = self.tg, sender
+        try:
+            self._dispatch(_namespaced(platform, update))
+        finally:
+            self.tg = prev
+
     # ── LIFECYCLE ─────────────────────────────────────────────
 
     def start(self) -> None:
-        me = self.tg.me()
-        self._bot_username = me.get("username", "")
-        log.info("bot @%s online", self._bot_username)
+        telegram_ok = True
         try:
-            self.tg.set_my_commands(
-                [
-                    {"command": "start", "description": "🏠 منوی اصلی"},
-                    {"command": "status", "description": "📊 وضعیت مصرف"},
-                    {"command": "usage", "description": "📈 گزارش مصرف"},
-                    {"command": "invoice", "description": "🧾 صورتحساب"},
-                    {"command": "config", "description": "📥 دریافت کانفیگ"},
-                    {"command": "support", "description": "🆘 پشتیبانی"},
-                ]
-            )
+            me = self.tg.me()
+            self._bot_username = me.get("username", "")
+            log.info("bot @%s online", self._bot_username)
+            try:
+                self.tg.set_my_commands(_BOT_COMMANDS)
+            except TelegramError as e:
+                log.warning("setMyCommands failed: %s", e)
         except TelegramError as e:
-            log.warning("setMyCommands failed: %s", e)
+            log.warning("telegram getMe failed: %s", e)
+            if self.soroush is None:
+                raise
+            telegram_ok = False
         # initial sync of peers from pivpn
         self._reload_peers()
         # background metering thread
         threading.Thread(target=self._meter_loop, daemon=True, name="meter").start()
-        # main poll loop
-        while not self._stop.is_set():
-            updates = self.tg.get_updates(self._offset)
-            for u in updates:
-                self._dispatch(u)
-                # advance offset past this update
-                self._offset = u["update_id"] + 1
-                self._save_offset(self._offset)
+        if self.soroush is not None:
+            try:
+                sme = self.soroush.me()
+                self._soroush_username = sme.get("username", "")
+                log.info("soroush @%s online", self._soroush_username)
+                try:
+                    self.soroush.set_my_commands(_BOT_COMMANDS)
+                except TelegramError as e:
+                    log.warning("soroush setMyCommands failed: %s", e)
+            except TelegramError as e:
+                log.warning("soroush getMe failed: %s", e)
+            if telegram_ok:
+                threading.Thread(
+                    target=self._poll_loop,
+                    args=("soroush",),
+                    daemon=True,
+                    name="poll-soroush",
+                ).start()
+        # main poll loop (telegram, on this thread)
+        if telegram_ok:
+            self._poll_loop("telegram")
+        elif self.soroush is not None:
+            log.info("telegram disabled, polling soroush on main thread")
+            self._poll_loop("soroush")
         log.info("bot stopped")
+
+    def _poll_loop(self, platform: str) -> None:
+        sender = self.soroush if platform == "soroush" else self.tg
+        assert sender is not None
+        offset = self._soroush_offset if platform == "soroush" else self._offset
+        path = (
+            self.cfg.soroush_state_path
+            if platform == "soroush"
+            else self._offset_path
+        )
+        while not self._stop.is_set():
+            updates = sender.get_updates(offset)
+            for u in updates:
+                with self._send_lock:
+                    self._dispatch_on(platform, u)
+                # advance offset past this update
+                try:
+                    offset = u["update_id"] + 1
+                except KeyError:
+                    continue
+                if platform == "soroush":
+                    self._soroush_offset = offset
+                else:
+                    self._offset = offset
+                self._save_offset_to(path, offset)
 
     def stop(self) -> None:
         self._stop.set()
@@ -209,7 +342,9 @@ class CoreMixin:
                 )
                 for u in users:
                     try:
-                        self.tg.send_message(u.telegram_id, text, reply_markup=kb)
+                        self._sender_for(u.telegram_id).send_message(
+                            u.telegram_id, text, reply_markup=kb
+                        )
                         sent += 1
                     except TelegramError as e:
                         log.warning("billing notice to %s failed: %s", u.telegram_id, e)
@@ -277,7 +412,7 @@ class CoreMixin:
         self, chat_id: int, from_user: dict[str, Any], payload: str
     ) -> None:
         tg_id = from_user.get("id", 0)
-        is_admin = tg_id in self.cfg.admin_ids
+        is_admin = self._is_admin("soroush" if tg_id < 0 else "telegram", abs(tg_id))
         if payload:
             display = (
                 (from_user.get("first_name") or "")
@@ -325,7 +460,7 @@ class CoreMixin:
 
     def _show_menu(self, chat_id: int, from_user: dict[str, Any]) -> None:
         tg_id = from_user.get("id", 0)
-        if tg_id in self.cfg.admin_ids:
+        if self._is_admin("soroush" if tg_id < 0 else "telegram", abs(tg_id)):
             self._send_admin_menu(chat_id)
         elif self.db.get_user(tg_id):
             self._send_user_menu(chat_id)
@@ -347,31 +482,36 @@ class CoreMixin:
         if user and len(self.db.list_peers_for_owner(user.peer_name)) > 1:
             rows.append([self.tg.btn(i18n.t("menu_profiles"), _CB_PROFILES)])
         rows.append([self.tg.btn(i18n.t("menu_support"), _CB_SUPPORT)])
+        if user and self._is_admin(
+            "soroush" if chat_id < 0 else "telegram", abs(chat_id)
+        ):
+            rows.append([self.tg.btn(i18n.t("menu_admin"), _CB_ADMIN)])
         kb = self.tg.keyboard(rows)
         self.tg.send_message(chat_id, "🏠 منوی اصلی:", reply_markup=kb)
 
     def _send_admin_menu(self, chat_id: int) -> None:
-        kb = self.tg.keyboard(
+        rows = [
             [
-                [
-                    self.tg.btn(i18n.t("admin_add_user"), _CB_ADMIN_ADD),
-                    self.tg.btn(i18n.t("admin_add_profile"), _CB_ADMIN_ADD_PROFILE),
-                ],
-                [
-                    self.tg.btn(i18n.t("admin_list_users"), _CB_ADMIN_LIST),
-                    self.tg.btn(i18n.t("admin_usage_report"), _CB_ADMIN_REPORT),
-                ],
-                [
-                    self.tg.btn(i18n.t("admin_send_links"), _CB_ADMIN_LINK),
-                    self.tg.btn(i18n.t("admin_set_cap"), _CB_ADMIN_CAP),
-                ],
-                [
-                    self.tg.btn(i18n.t("admin_record_payment"), _CB_ADMIN_PAY),
-                    self.tg.btn(i18n.t("admin_toggle_block"), _CB_ADMIN_BLOCK),
-                ],
-                [self.tg.btn(i18n.t("admin_reload"), _CB_ADMIN_RELOAD)],
-            ]
-        )
+                self.tg.btn(i18n.t("admin_add_user"), _CB_ADMIN_ADD),
+                self.tg.btn(i18n.t("admin_add_profile"), _CB_ADMIN_ADD_PROFILE),
+            ],
+            [
+                self.tg.btn(i18n.t("admin_list_users"), _CB_ADMIN_LIST),
+                self.tg.btn(i18n.t("admin_usage_report"), _CB_ADMIN_REPORT),
+            ],
+            [
+                self.tg.btn(i18n.t("admin_send_links"), _CB_ADMIN_LINK),
+                self.tg.btn(i18n.t("admin_set_cap"), _CB_ADMIN_CAP),
+            ],
+            [
+                self.tg.btn(i18n.t("admin_record_payment"), _CB_ADMIN_PAY),
+                self.tg.btn(i18n.t("admin_toggle_block"), _CB_ADMIN_BLOCK),
+            ],
+            [self.tg.btn(i18n.t("admin_reload"), _CB_ADMIN_RELOAD)],
+        ]
+        if self.db.get_user(chat_id):
+            rows.append([self.tg.btn(i18n.t("menu_user_view"), _CB_USER)])
+        kb = self.tg.keyboard(rows)
         self.tg.send_message(chat_id, "🛠 منوی مدیریت:", reply_markup=kb)
 
     def _handle_callback(self, cq: dict[str, Any]) -> None:
@@ -383,7 +523,9 @@ class CoreMixin:
         self.tg.answer_callback(cq.get("id", ""), "")
         if not chat_id:
             return
-        is_admin = from_id in self.cfg.admin_ids
+        is_admin = self._is_admin(
+            "soroush" if from_id < 0 else "telegram", abs(from_id)
+        )
         user = self.db.get_user(from_id)
 
         # route
@@ -442,6 +584,9 @@ class CoreMixin:
             return
 
         # admin routes
+        if data == _CB_USER and user:
+            self._send_user_menu(chat_id)
+            return
         if data == _CB_ADMIN and is_admin:
             self._send_admin_menu(chat_id)
             return

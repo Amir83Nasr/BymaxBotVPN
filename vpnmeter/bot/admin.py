@@ -140,13 +140,7 @@ class AdminMixin:
 
     def _admin_reload(self, chat_id: int) -> None:
         n = self._reload_peers()
-        self.tg.send_message(
-            chat_id,
-            i18n.t(
-                "admin_reload_ok",
-                n=i18n.t("yes").replace("بله", str(n)) if False else str(n),
-            ),
-        )
+        self.tg.send_message(chat_id, i18n.t("admin_reload_ok", n=str(n)))
 
     def _admin_link_pick(self, chat_id: int) -> None:
         rows = [

@@ -39,6 +39,7 @@ STR = {
     "menu_profiles": "📱 پروفایل‌ها",
     # ── ADMIN MENU ────────────────────────────────────────────
     "menu_admin": "🛠 پنل مدیریت",
+    "menu_user_view": "🏠 منوی کاربر",
     "admin_add_user": "➕ افزودن کاربر",
     "admin_list_users": "👥 لیست کاربران",
     "admin_usage_report": "📈 گزارش کل مصرف",

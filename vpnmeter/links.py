@@ -1,7 +1,11 @@
 """Ephemeral access links.
 
-A link is `https://t.me/<bot>?start=<token>` where <token> is a 24-byte
+Telegram: `https://t.me/<bot>?start=<token>` where <token> is a 24-byte
 URL-safe random string. The token is stored in SQLite (single-use, TTL'd).
+
+Soroush: no documented deep-link-with-payload exists, so the invite text
+gives `https://splus.ir/<bot>` plus an explicit `/start <token>` command
+the user sends to the bot. The same token row works on either platform.
 
 We do NOT encode the peer name in the token (that would be forgeable without
 a secret). The token is an opaque reference into server-side state.
@@ -22,6 +26,13 @@ def make_token() -> str:
 def build_link(bot_username: str, token: str) -> str:
     bot_username = bot_username.lstrip("@")
     return f"https://t.me/{bot_username}?start={token}"
+
+
+def build_soroush_invite(bot_username: str, token: str) -> str:
+    # ponytail: docs expose no splus.ir deep-link payload; if one appears
+    # (e.g. ?start=), collapse this into build_link with a scheme switch.
+    bot_username = bot_username.lstrip("@")
+    return f"https://splus.ir/{bot_username}\n/start {token}"
 
 
 def issue(db: DB, peer_name: str, ttl_hours: int) -> tuple[str, str]:

@@ -3,6 +3,11 @@
 We deliberately do NOT use long-lived websockets or `python-telegram-bot`:
 the requirement is a simple `getUpdates` long-poll loop, so a thin `requests`
 wrapper is smaller, easier to audit, and has one runtime dependency.
+
+Soroush Plus (api.splus.ir) speaks the same Bot API shape (getMe,
+getUpdates, sendMessage, sendPhoto, sendDocument, answerCallbackQuery,
+setMyCommands, inline keyboards), so `Soroush` reuses everything and only
+swaps the base URL. Soroush is reachable directly (no proxy needed).
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ import requests
 log = logging.getLogger(__name__)
 
 API_BASE = "https://api.telegram.org"
+SOROUSH_API_BASE = "https://api.splus.ir"
 
 
 class TelegramError(RuntimeError):
@@ -185,14 +191,8 @@ class Telegram:
 
     # ── INLINE KEYBOARD HELPER ────────────────────────────────
     @staticmethod
-    def keyboard(
-        rows: list[list[dict[str, str]]], *, resize: bool = True, one_time: bool = False
-    ) -> dict[str, Any]:
-        return {
-            "inline_keyboard": rows,
-            "resize_keyboard": resize,
-            "one_time_keyboard": one_time,
-        }
+    def keyboard(rows: list[list[dict[str, str]]]) -> dict[str, Any]:
+        return {"inline_keyboard": rows}
 
     @staticmethod
     def btn(text: str, callback_data: str) -> dict[str, str]:
@@ -200,3 +200,44 @@ class Telegram:
         if len(callback_data.encode("utf-8")) > 64:
             raise TelegramError(f"callback_data too long: {callback_data!r}")
         return {"text": text, "callback_data": callback_data}
+
+
+class Soroush(Telegram):
+    """Soroush Plus transport. Same Bot API shape, different base URL.
+
+    Token format (`<id>:<secret>`) already passes the Telegram character
+    check, so only the base changes. No proxy: Soroush is not filtered.
+    """
+
+    def __init__(
+        self,
+        token: str,
+        proxy_url: str = "",
+        *,
+        poll_timeout: int = 50,
+        connect_timeout: int = 15,
+    ) -> None:
+        super().__init__(
+            token,
+            proxy_url,
+            poll_timeout=poll_timeout,
+            connect_timeout=connect_timeout,
+        )
+        self._base = f"{SOROUSH_API_BASE}/bot{token}"
+
+    # ── NAMESPACE ─────────────────────────────────────────────
+    # Soroush ids arrive raw-positive like Telegram's. The bot stores
+    # Soroush users under negative ids (see bot/core.py `_uid`), so the
+    # transport converts back to raw-positive on every send boundary.
+    def send_message(self, chat_id: int, text: str, **kw) -> dict[str, Any]:
+        return super().send_message(abs(chat_id), text, **kw)
+
+    def send_document(
+        self, chat_id: int, file_bytes: bytes, filename: str, caption: str = ""
+    ) -> dict[str, Any]:
+        return super().send_document(abs(chat_id), file_bytes, filename, caption)
+
+    def send_photo(
+        self, chat_id: int, photo_bytes: bytes, caption: str = ""
+    ) -> dict[str, Any]:
+        return super().send_photo(abs(chat_id), photo_bytes, caption)

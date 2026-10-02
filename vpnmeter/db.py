@@ -11,6 +11,7 @@ Schema (versioned in the `schema_version` pragma):
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 import time
@@ -126,6 +127,9 @@ class DB:
     def __init__(self, path: str) -> None:
         self._path = path
         self._lock = threading.RLock()
+        parent = os.path.dirname(os.path.abspath(path))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         self._conn = sqlite3.connect(path, check_same_thread=False, timeout=30.0)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")

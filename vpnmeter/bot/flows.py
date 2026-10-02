@@ -24,7 +24,9 @@ class FlowsMixin:
         if state == State.USER_RENAME:
             self._state_rename(chat_id, st, from_id, text)
             return True
-        if from_id not in self.cfg.admin_ids:
+        if not self._is_admin(
+            "soroush" if from_id < 0 else "telegram", abs(from_id)
+        ):
             self._state.pop(chat_id, None)
             return False
 
@@ -162,7 +164,7 @@ class FlowsMixin:
         sent = 0
         for u in users:
             try:
-                self.tg.send_message(u.telegram_id, text)
+                self._sender_for(u.telegram_id).send_message(u.telegram_id, text)
                 sent += 1
             except TelegramError as e:
                 log.warning("broadcast to %s failed: %s", u.telegram_id, e)

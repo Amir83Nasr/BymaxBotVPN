@@ -21,6 +21,11 @@ def main() -> int:
     )
     log = logging.getLogger("vpnmeter")
 
+    if len(sys.argv) > 1 and sys.argv[1] == "dev":
+        from .dev import run as dev_run
+
+        return dev_run(cfg)
+
     if len(sys.argv) > 1 and sys.argv[1] == "snapshot":
         db = DB(cfg.db_path)
         pivpn = Pivpn(cfg.pivpn_bin, cfg.wg_bin, cfg.configs_dir, use_sudo=True)

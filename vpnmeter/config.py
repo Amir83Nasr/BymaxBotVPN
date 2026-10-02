@@ -13,6 +13,31 @@ from dataclasses import dataclass
 from typing import Any
 
 
+def _load_dotenv() -> None:
+    # ponytail: minimal KEY=VALUE loader (no quotes nesting/multiline);
+    # upgrade to python-dotenv only if .env syntax outgrows this.
+    import pathlib
+
+    path = pathlib.Path(".env")
+    if not path.is_file():
+        return
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        if s.startswith("export "):
+            s = s[len("export ") :].strip()
+        key, _, val = s.partition("=")
+        key = key.strip()
+        val = val.strip().strip("'\"")
+        if key and key not in os.environ:
+            os.environ[key] = val
+
+
 def _env(name: str, default: str) -> str:
     val = os.environ.get(name)
     return val if val is not None and val != "" else default
@@ -48,7 +73,6 @@ class Config:
     # Telegram long-polling
     poll_timeout: int
     support_handle: str  # admin Telegram handle shown in the support button
-
     # Paths
     data_dir: str
     db_path: str
@@ -78,8 +102,18 @@ class Config:
     # Branding (Bymax logo sent on /start; empty disables photo)
     brand_logo_path: str = ""
 
+    # Soroush Plus (optional second platform; empty token disables it).
+    # Soroush user ids live in the same `users` table under negative
+    # namespace (see bot/core.py `_uid`); admin ids below are raw Soroush
+    # numeric ids (positive, as BotFather reports them).
+    soroush_bot_token: str = ""
+    soroush_admin_ids: tuple[int, ...] = ()
+    soroush_proxy_url: str = ""
+    soroush_state_path: str = ""
+
     @classmethod
     def from_env(cls) -> Config:
+        _load_dotenv()
         token = _env("BOT_TOKEN", "")
         if not token:
             raise SystemExit("BOT_TOKEN is required")
@@ -92,12 +126,23 @@ class Config:
             raise SystemExit("ADMIN_IDS must contain at least one numeric telegram id")
 
         data_dir = _env("DATA_DIR", "/var/lib/vpn-metering")
+        soroush_admin_raw = _env("SOROUSH_ADMIN_IDS", "")
         return cls(
             bot_token=token,
             admin_ids=admins,
-            proxy_url=_env("PROXY_URL", "http://127.0.0.1:9940"),
+            proxy_url=os.environ.get("PROXY_URL", "http://127.0.0.1:9940"),
             poll_timeout=_env_int("POLL_TIMEOUT", 50),
             support_handle=_env("SUPPORT_HANDLE", ""),
+            soroush_bot_token=_env("SOROUSH_BOT_TOKEN", ""),
+            soroush_admin_ids=tuple(
+                int(x.strip())
+                for x in soroush_admin_raw.split(",")
+                if x.strip().isdigit()
+            ),
+            soroush_proxy_url=_env("SOROUSH_PROXY_URL", ""),
+            soroush_state_path=_env(
+                "SOROUSH_STATE_PATH", os.path.join(data_dir, "offset.soroush.state")
+            ),
             data_dir=data_dir,
             db_path=_env("DB_PATH", os.path.join(data_dir, "vpn_metering.db")),
             state_path=_env("STATE_PATH", os.path.join(data_dir, "offset.state")),

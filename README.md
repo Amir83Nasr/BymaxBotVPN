@@ -102,10 +102,31 @@ Logs: `sudo journalctl -u vpn-metering -f`.
 ## Local development
 
 ```bash
+make dev    # dev bot: real Telegram, fake pivpn + scratch DB
+make prod   # production bot: real pivpn/wg, reads .env
+make mock   # offline mock loop: no token, no network
+```
+
+Or without make:
+
+```bash
 uv sync && uv run pytest -q
 ```
 
 Tests are fully offline (fakes for pivpn/wg, temp SQLite).
+
+Live mock loop (no token, no network, both platforms, seed data) —
+same as `make mock`:
+
+```bash
+uv run python scripts/dev_run.py
+```
+
+Type `tg /start`, `sr /start`, `press 1`, `tick`, `traffic <peer> <rx_mb> <tx_mb>`.
+
+Demo identities: `tg`=100 alice (user), `sr`=200 bob (user),
+`admin`=1 / `sadmin`=300 (admin + bound user: use the toggle button
+in the admin menu — «🏠 منوی کاربر» — to preview the user menu).
 
 ## Configuration (env)
 

@@ -84,6 +84,15 @@ due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid_ow
 - Text-input flows (`flows.py`) are per-chat `self._state[chat_id]`; non-admin input in an admin state clears state and falls through.
 - Config delivery: `.conf` as document per owned peer + QR follow-up (`segno`, `send_photo`). Unbound users see `welcome_unbound` until they open a valid `?start=` token.
 
+## Soroush Plus (second platform)
+
+`Soroush` (`vpnmeter/tg.py`) reuses the whole Telegram handler tree by
+swapping only the base URL (`api.splus.ir`) — one poll thread per platform,
+one shared dispatch (`CoreMixin._dispatch_on` swaps `self.tg` per update).
+Soroush ids are stored negative (`_namespaced`), so one `users` row works on
+either platform. Invite = `https://splus.ir/<bot>` + `/start <token>` text
+(`links.build_soroush_invite`) — no deep-link payload exists.
+
 ## Deploy
 
 `scripts/install.sh` (idempotent): creates `/var/lib/vpn-metering`, syncs code to `/opt/vpn-metering`, `uv sync`, installs sudoers + unit from `deploy/`, writes `.env` from example on first run, enables + starts service. Logs via `journalctl -u vpn-metering`. Tests (`tests/`, fakes for pivpn/wg, temp SQLite) run fully offline: `uv sync && uv run pytest -q`.

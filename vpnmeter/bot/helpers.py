@@ -129,15 +129,21 @@ class HelpersMixin:
         return f"{base}-{suffix}"
 
     def _load_offset(self) -> int:
+        return self._load_offset_from(self._offset_path)
+
+    def _load_offset_from(self, path: str) -> int:
         try:
-            with open(self._offset_path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 return int(f.read().strip() or "0")
         except (FileNotFoundError, ValueError):
             return 0
 
     def _save_offset(self, offset: int) -> None:
+        self._save_offset_to(self._offset_path, offset)
+
+    def _save_offset_to(self, path: str, offset: int) -> None:
         try:
-            with open(self._offset_path, "w", encoding="utf-8") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(str(offset))
         except OSError as e:
             log.warning("could not save offset: %s", e)
