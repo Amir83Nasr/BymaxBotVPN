@@ -16,7 +16,7 @@ Persian-language Telegram bot that manages a PiVPN/WireGuard server (brand: با
 - Package manager is `uv` — never pip/python directly (`uv sync`, `uv run pytest -q`, `uv run ruff ...`).
 - Pre-commit (`ruff check --fix`) and pre-push (`pytest -q` + `bash -n` on deploy scripts) hooks in `.githooks/` must pass. Enable with `./scripts/setup-hooks.sh`. Never commit with `--no-verify`, never push with `--no-verify`.
 - Keep `ruff` clean (`E`, `F`, `I`, `UP`, `B`; `E501` off for Persian strings). Prefer modern stdlib (3.10+) over new deps.
-- Before pushing a tagged release, update `docs/CHANGELOG.md` first — no tag push with a stale changelog.
+- Before pushing a version tag, bump the version in both `pyproject.toml` (`version =`) and `vpnmeter/__init__.py` (`__version__`) so they match, and add a matching entry on top of `docs/CHANGELOG.md` — no tag push with a stale changelog or mismatched version.
 
 ## Conventions
 
