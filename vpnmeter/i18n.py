@@ -8,8 +8,8 @@ from __future__ import annotations
 
 STR = {
     # ── GENERIC ───────────────────────────────────────────────
-    "back": "🔙 بازگشت",
-    "cancel": "❌ لغو",
+    "back": "بازگشت",
+    "cancel": "لغو",
     "yes": "بله",
     "no": "خیر",
     "done": "✅ انجام شد",
@@ -31,24 +31,24 @@ STR = {
     ),
     "link_bound": "✅ حساب شما با موفقیت به پیکربندی `{peer}` متصل شد.",
     # ── USER MENU ─────────────────────────────────────────────
-    "menu_status": "📊 وضعیت مصرف",
-    "menu_my_config": "📥 دریافت کانفیگ",
-    "menu_usage": "📈 گزارش مصرف",
-    "menu_invoice": "🧾 صورت‌حساب",
-    "menu_support": "🆘 پشتیبانی",
-    "menu_profiles": "📱 پروفایل‌ها",
+    "menu_status": "وضعیت مصرف",
+    "menu_my_config": "دریافت کانفیگ",
+    "menu_usage": "گزارش مصرف",
+    "menu_invoice": "صورت‌حساب",
+    "menu_support": "پشتیبانی",
+    "menu_profiles": "پروفایل‌ها",
     # ── ADMIN MENU ────────────────────────────────────────────
-    "menu_admin": "🛠 پنل مدیریت",
-    "menu_user_view": "🏠 منوی کاربر",
-    "admin_add_user": "➕ افزودن کاربر",
-    "admin_list_users": "👥 لیست کاربران",
-    "admin_usage_report": "📈 گزارش کل مصرف",
-    "admin_send_links": "🔗 ساخت لینک موقت",
-    "admin_broadcast": "📣 ارسال پیام همگانی",
-    "admin_set_cap": "🎯 تنظیم سقف حجم",
-    "admin_record_payment": "💰 ثبت پرداخت",
-    "admin_toggle_block": "🚫 مسدود/آزاد سازی",
-    "admin_reload": "🔄 همگام‌سازی با pivpn",
+    "menu_admin": "پنل مدیریت",
+    "menu_user_view": "منوی کاربر",
+    "admin_add_user": "افزودن کاربر",
+    "admin_list_users": "لیست کاربران",
+    "admin_usage_report": "گزارش کل مصرف",
+    "admin_send_links": "ساخت لینک موقت",
+    "admin_broadcast": "ارسال پیام همگانی",
+    "admin_set_cap": "تنظیم سقف حجم",
+    "admin_record_payment": "ثبت پرداخت",
+    "admin_toggle_block": "مسدود/آزاد سازی",
+    "admin_reload": "همگام‌سازی با pivpn",
     # ── STATUS / USAGE ────────────────────────────────────────
     "status_title": "📊 وضعیت فعلی\n",
     "status_period": "📅 ماه جاری: {period}",
@@ -66,11 +66,11 @@ STR = {
     "profiles_title": "📱 پروفایل‌های شما:",
     "profile_open": "`{name}`",
     "profile_actions_title": "پروفایل `{name}`",
-    "profile_status_btn": "📊 وضعیت این پروفایل",
-    "profile_usage_btn": "📈 گزارش این پروفایل",
-    "profile_invoice_btn": "🧾 صورتحساب این پروفایل",
-    "profile_config_btn": "📥 کانفیگ این پروفایل",
-    "profile_rename_btn": "✏️ تغییر نام",
+    "profile_status_btn": "وضعیت این پروفایل",
+    "profile_usage_btn": "گزارش این پروفایل",
+    "profile_invoice_btn": "صورتحساب این پروفایل",
+    "profile_config_btn": "کانفیگ این پروفایل",
+    "profile_rename_btn": "تغییر نام",
     "profile_rename_prompt": "نام جدید برای این پروفایل را ارسال کنید (حداکثر ۳۰ کاراکتر):",
     "profile_rename_ok": "✅ نام پروفایل به `{label}` تغییر کرد.",
     "profile_no_data": "برای این پروفایل هنوز داده‌ای ثبت نشده است.",
@@ -95,9 +95,9 @@ STR = {
     "pay_confirm_step1": (
         "بدهی ماه {period} شما {due} تومان است.\nآیا این مبلغ را پرداخت کرده‌اید؟"
     ),
-    "pay_confirm_btn1": "✅ پرداخت کردم",
+    "pay_confirm_btn1": "پرداخت کردم",
     "pay_confirm_btn2": "بله، مطمئنم پرداخت کردم",
-    "pay_confirm_cancel": "❌ انصراف",
+    "pay_confirm_cancel": "انصراف",
     "pay_confirm_step2": "⚠️ تأیید نهایی: آیا واقعاً {due} تومان ماه {period} را پرداخت کرده‌اید؟",
     "pay_confirmed": "✅ پرداخت ماه {period} ثبت شد و بدهی شما صفر شد. ممنون!",
     "pay_already_settled": "✅ بدهی ماه {period} شما قبلاً تسویه شده است.",
@@ -145,14 +145,14 @@ STR = {
         "یا از طریق همین ربات پیام بگذارید."
     ),
     # ── ADMIN / ADD PROFILE ───────────────────────────────────
-    "admin_add_profile": "➕ افزودن پروفایل",
+    "admin_add_profile": "افزودن پروفایل",
     "admin_prompt_add_profile_owner": "برای کدام کاربر پروفایل جدید بسازم؟",
     "admin_profile_added": (
         "✅ پروفایل `{name}` برای `{owner}` ساخته شد.\n"
         "فایل کانفیگ در پیام بعدی ارسال می‌شود."
     ),
-    "admin_send_config": "📨 ارسال کانفیگ",
-    "admin_link_msg": "🔗 لینک + پیام آماده",
+    "admin_send_config": "ارسال کانفیگ",
+    "admin_link_msg": "لینک + پیام آماده",
     "admin_link_msg_text": (
         "سلام.\n"
         "این لینک اختصاصی مدیریت VPN بایمکس | Bymax شماست:\n"

@@ -167,6 +167,8 @@ class FlowsMixin:
                 self._sender_for(u.telegram_id).send_message(u.telegram_id, text)
                 sent += 1
             except TelegramError as e:
-                log.warning("broadcast to %s failed: %s", u.telegram_id, e)
+                log.warning(
+                    "event=broadcast-error user=%s err=%s", u.telegram_id, e
+                )
         self.tg.send_message(chat_id, f"✅ پیام به {sent} کاربر ارسال شد.")
         self._state.pop(chat_id, None)

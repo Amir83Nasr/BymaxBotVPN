@@ -104,6 +104,6 @@ def run(cfg: Config) -> int:
         soroush_proxy_url=cfg.soroush_proxy_url,
     )
     bot, _fake = make_dev_bot(cfg)
-    log.info("dev mode: mock pivpn, scratch db at %s", d)
+    log.info("event=dev-mode db=%s", d)
     bot.start()
     return 0

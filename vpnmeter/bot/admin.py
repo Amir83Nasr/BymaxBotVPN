@@ -81,12 +81,12 @@ class AdminMixin:
         kb = self.tg.keyboard(
             [
                 [
-                    self.tg.btn("🔗 لینک", _CB_ADMIN_LINK_OWNER + owner_id),
-                    self.tg.btn("🎯 سقف", _CB_ADMIN_CAP_OWNER + owner_id),
+                    self.tg.btn("لینک", _CB_ADMIN_LINK_OWNER + owner_id),
+                    self.tg.btn("سقف", _CB_ADMIN_CAP_OWNER + owner_id),
                 ],
                 [
-                    self.tg.btn("💰 پرداخت", _CB_ADMIN_PAY_OWNER + owner_id),
-                    self.tg.btn("🚫 مسدود/آزاد", _CB_ADMIN_BLOCK_OWNER + owner_id),
+                    self.tg.btn("پرداخت", _CB_ADMIN_PAY_OWNER + owner_id),
+                    self.tg.btn("مسدود/آزاد", _CB_ADMIN_BLOCK_OWNER + owner_id),
                 ],
                 [
                     self.tg.btn(
@@ -97,7 +97,7 @@ class AdminMixin:
                     ),
                 ],
                 [
-                    self.tg.btn("👥 لیست کاربران", _CB_ADMIN_LIST),
+                    self.tg.btn(i18n.t("admin_list_users"), _CB_ADMIN_LIST),
                     self.tg.btn(i18n.t("back"), _CB_ADMIN),
                 ],
             ]
@@ -201,7 +201,7 @@ class AdminMixin:
             return
         self.tg.send_message(
             chat_id,
-            "💰 " + i18n.t("admin_pick_user"),
+            i18n.t("admin_pick_user"),
             reply_markup=self.tg.keyboard(rows),
         )
 

@@ -60,5 +60,5 @@ class PaymentsMixin:
             self._unblock_if_settled(user.peer_name)
             self.tg.send_message(chat_id, i18n.t("pay_confirmed", period="کل حساب"))
         except Exception:
-            log.exception("self-confirm payment failed for %s", user.peer_name)
+            log.exception("event=pay-confirm-error owner=%s", user.peer_name)
             self.tg.send_message(chat_id, i18n.t("error"))

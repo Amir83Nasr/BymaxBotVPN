@@ -79,7 +79,7 @@ class Pivpn:
 
     # ── LOW-LEVEL RUNNER / ALLOWLISTED ────────────────────────
     def _run(self, argv: list[str], *, timeout: int = 15, check: bool = True) -> str:
-        log.debug("run %s", argv)
+        log.debug("event=pivpn-run argv=%s", argv)
         try:
             proc = subprocess.run(
                 argv,

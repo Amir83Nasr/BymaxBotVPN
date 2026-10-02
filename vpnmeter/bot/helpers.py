@@ -65,10 +65,10 @@ class HelpersMixin:
                 self.db.set_peer_blocked(peer.name, False, "")
                 reenabled += 1
             except PivpnError as e:
-                log.warning("re-enable %s failed: %s", peer.name, e)
+                log.warning("event=reenable-error peer=%s err=%s", peer.name, e)
         if reenabled:
             log.info(
-                "re-enabled %d peer(s) for %s after settlement", reenabled, owner_id
+                "event=peers-reenabled count=%d owner=%s", reenabled, owner_id
             )
         return reenabled
 
@@ -77,7 +77,7 @@ class HelpersMixin:
         try:
             peers = self.pivpn.list_peers()
         except PivpnError as e:
-            log.warning("reload: pivpn -l failed: %s", e)
+            log.warning("event=peers-reload-error err=%s", e)
             return 0
         # cross-reference with wg show for allowed_ip
         try:
@@ -146,4 +146,4 @@ class HelpersMixin:
             with open(path, "w", encoding="utf-8") as f:
                 f.write(str(offset))
         except OSError as e:
-            log.warning("could not save offset: %s", e)
+            log.warning("event=offset-save-error err=%s", e)

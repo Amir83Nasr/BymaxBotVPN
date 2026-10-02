@@ -108,7 +108,7 @@ class Telegram:
         except TelegramError as e:
             # backoff
             self._last_error = time.time()
-            log.warning("getUpdates error: %s", e)
+            log.warning("event=poll-error err=%s", e)
             return []
 
     def answer_callback(self, callback_query_id: str, text: str = "") -> None:
@@ -119,7 +119,7 @@ class Telegram:
                 timeout=self._connect_timeout,
             )
         except TelegramError as e:
-            log.debug("answerCallbackQuery failed: %s", e)
+            log.debug("event=answer-callback-error err=%s", e)
 
     # ── SENDING ───────────────────────────────────────────────
     def send_message(

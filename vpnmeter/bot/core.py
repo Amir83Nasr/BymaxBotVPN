@@ -55,12 +55,12 @@ from .callbacks import (
 log = logging.getLogger(__name__)
 
 _BOT_COMMANDS = [
-    {"command": "start", "description": "🏠 منوی اصلی"},
-    {"command": "status", "description": "📊 وضعیت مصرف"},
-    {"command": "usage", "description": "📈 گزارش مصرف"},
-    {"command": "invoice", "description": "🧾 صورتحساب"},
-    {"command": "config", "description": "📥 دریافت کانفیگ"},
-    {"command": "support", "description": "🆘 پشتیبانی"},
+    {"command": "start", "description": "منوی اصلی"},
+    {"command": "status", "description": "وضعیت مصرف"},
+    {"command": "usage", "description": "گزارش مصرف"},
+    {"command": "invoice", "description": "صورتحساب"},
+    {"command": "config", "description": "دریافت کانفیگ"},
+    {"command": "support", "description": "پشتیبانی"},
 ]
 
 
@@ -175,13 +175,13 @@ class CoreMixin:
         try:
             me = self.tg.me()
             self._bot_username = me.get("username", "")
-            log.info("bot @%s online", self._bot_username)
+            log.info("event=bot-online platform=telegram user=@%s", self._bot_username)
             try:
                 self.tg.set_my_commands(_BOT_COMMANDS)
             except TelegramError as e:
-                log.warning("setMyCommands failed: %s", e)
+                log.warning("event=commands-error platform=telegram err=%s", e)
         except TelegramError as e:
-            log.warning("telegram getMe failed: %s", e)
+            log.warning("event=getme-error platform=telegram err=%s", e)
             if self.soroush is None:
                 raise
             telegram_ok = False
@@ -193,13 +193,16 @@ class CoreMixin:
             try:
                 sme = self.soroush.me()
                 self._soroush_username = sme.get("username", "")
-                log.info("soroush @%s online", self._soroush_username)
+                log.info(
+                    "event=bot-online platform=soroush user=@%s",
+                    self._soroush_username,
+                )
                 try:
                     self.soroush.set_my_commands(_BOT_COMMANDS)
                 except TelegramError as e:
-                    log.warning("soroush setMyCommands failed: %s", e)
+                    log.warning("event=commands-error platform=soroush err=%s", e)
             except TelegramError as e:
-                log.warning("soroush getMe failed: %s", e)
+                log.warning("event=getme-error platform=soroush err=%s", e)
             if telegram_ok:
                 threading.Thread(
                     target=self._poll_loop,
@@ -211,9 +214,9 @@ class CoreMixin:
         if telegram_ok:
             self._poll_loop("telegram")
         elif self.soroush is not None:
-            log.info("telegram disabled, polling soroush on main thread")
+            log.info("event=telegram-disabled polling=soroush")
             self._poll_loop("soroush")
-        log.info("bot stopped")
+        log.info("event=bot-stopped")
 
     def _poll_loop(self, platform: str) -> None:
         sender = self.soroush if platform == "soroush" else self.tg
@@ -256,9 +259,16 @@ class CoreMixin:
                     "last_meter_rolled_over", "1" if res.rolled_over else "0"
                 )
                 self.db.set_meta("last_meter_error", res.error)
-                if res.sampled:
-                    log.info(
-                        "meter: live=%d peers=%d sampled=%d applied=%d rolled=%s",
+                if res.error:
+                    log.warning(
+                        "event=meter-error live=%d peers=%d err=%s",
+                        res.live,
+                        res.peers,
+                        res.error,
+                    )
+                elif res.sampled:
+                    log.debug(
+                        "event=meter-tick live=%d peers=%d sampled=%d applied=%d rolled=%s",
                         res.live,
                         res.peers,
                         res.sampled,
@@ -266,8 +276,8 @@ class CoreMixin:
                         res.rolled_over,
                     )
                 else:
-                    log.warning(
-                        "meter: live=%d peers=%d sampled=0 applied=0 rolled=%s",
+                    log.debug(
+                        "event=meter-tick live=%d peers=%d sampled=0 applied=0 rolled=%s",
                         res.live,
                         res.peers,
                         res.rolled_over,
@@ -275,7 +285,7 @@ class CoreMixin:
                 # enforce caps/unpaid monthly
                 blocked = self.meter.maybe_block_over_cap(self.cfg)
                 if blocked:
-                    log.info("meter blocked %d peer(s)", blocked)
+                    log.info("event=meter-blocked count=%d", blocked)
                 # prune audit points (bounded history, keeps DB small)
                 self._maybe_prune_usage()
                 # once-per-period monthly billing notice
@@ -283,7 +293,7 @@ class CoreMixin:
                 # nightly cleanup of expired ephemeral links
                 self.db.cleanup_expired_ephemeral()
             except Exception:
-                log.exception("meter loop error")
+                log.exception("event=meter-loop-error")
             # sleep in small increments so stop is responsive
             for _ in range(self.cfg.meter_interval_sec):
                 if self._stop.is_set():
@@ -301,9 +311,9 @@ class CoreMixin:
                 removed = self.db.prune_usage_points(now - 7 * 86400)
                 self.db.set_meta("last_usage_prune", str(now))
                 if removed:
-                    log.info("pruned %d usage_point(s)", removed)
+                    log.info("event=usage-pruned count=%d", removed)
         except Exception:
-            log.exception("usage prune failed")
+            log.exception("event=usage-prune-error")
 
     def _maybe_send_monthly_notices(self) -> None:
         """On the first check after a month rollover, bill each user."""
@@ -347,11 +357,15 @@ class CoreMixin:
                         )
                         sent += 1
                     except TelegramError as e:
-                        log.warning("billing notice to %s failed: %s", u.telegram_id, e)
+                        log.warning(
+                            "event=billing-notice-error user=%s err=%s",
+                            u.telegram_id,
+                            e,
+                        )
         finally:
             self.db.set_meta(key, str(sent))
             if sent:
-                log.info("sent %d monthly billing notice(s) for %s", sent, prev)
+                log.info("event=billing-notices-sent count=%d period=%s", sent, prev)
 
     def _dispatch(self, update: dict[str, Any]) -> None:
         try:
@@ -360,9 +374,9 @@ class CoreMixin:
             elif "callback_query" in update:
                 self._handle_callback(update["callback_query"])
         except TelegramError as e:
-            log.warning("tg error: %s", e)
+            log.warning("event=dispatch-tg-error err=%s", e)
         except Exception:
-            log.exception("dispatch error")
+            log.exception("event=dispatch-error")
 
     def _handle_message(self, msg: dict[str, Any]) -> None:
         chat_id = msg["chat"]["id"]
@@ -455,7 +469,7 @@ class CoreMixin:
                     self.tg.send_photo(chat_id, f.read(), caption=text)
                 return
             except Exception:
-                log.warning("brand logo send failed, falling back to text")
+                log.warning("event=brand-logo-error fallback=text")
         self.tg.send_message(chat_id, text)
 
     def _show_menu(self, chat_id: int, from_user: dict[str, Any]) -> None:
@@ -487,7 +501,7 @@ class CoreMixin:
         ):
             rows.append([self.tg.btn(i18n.t("menu_admin"), _CB_ADMIN)])
         kb = self.tg.keyboard(rows)
-        self.tg.send_message(chat_id, "🏠 منوی اصلی:", reply_markup=kb)
+        self.tg.send_message(chat_id, "منوی اصلی:", reply_markup=kb)
 
     def _send_admin_menu(self, chat_id: int) -> None:
         rows = [
@@ -512,7 +526,7 @@ class CoreMixin:
         if self.db.get_user(chat_id):
             rows.append([self.tg.btn(i18n.t("menu_user_view"), _CB_USER)])
         kb = self.tg.keyboard(rows)
-        self.tg.send_message(chat_id, "🛠 منوی مدیریت:", reply_markup=kb)
+        self.tg.send_message(chat_id, "منوی مدیریت:", reply_markup=kb)
 
     def _handle_callback(self, cq: dict[str, Any]) -> None:
         data = cq.get("data") or ""

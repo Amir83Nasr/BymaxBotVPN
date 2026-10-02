@@ -212,7 +212,7 @@ class ProfilesMixin:
         kb = self.tg.keyboard(
             [
                 [
-                    self.tg.btn("📱 QR Code", _CB_QR),
+                    self.tg.btn("QR Code", _CB_QR),
                     self.tg.btn(i18n.t("back"), _CB_PROFILE_OPEN + peer.name),
                 ]
             ]

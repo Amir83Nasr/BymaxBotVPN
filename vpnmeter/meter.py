@@ -69,7 +69,7 @@ class Meter:
             try:
                 live = self._pivpn.wg_show()
             except Exception as exc:
-                log.warning("wg_show failed: %s", exc)
+                log.warning("event=wg-show-error err=%s", exc)
                 return MeterResult(
                     live=0,
                     peers=0,
@@ -165,10 +165,10 @@ class Meter:
         try:
             self._pivpn.disable(peer_name)
             self._db.set_peer_blocked(peer_name, True, reason)
-            log.info("blocked peer %s (%s)", peer_name, reason)
+            log.info("event=peer-blocked peer=%s reason=%s", peer_name, reason)
             return True
         except Exception as exc:
-            log.error("failed to disable %s: %s", peer_name, exc)
+            log.error("event=peer-block-error peer=%s err=%s", peer_name, exc)
             return False
 
 
