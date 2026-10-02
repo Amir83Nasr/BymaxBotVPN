@@ -10,7 +10,6 @@ from .callbacks import (
     _CB_ADMIN_ADD_PROFILE_OWNER,
     _CB_ADMIN_BLOCK_OWNER,
     _CB_ADMIN_CAP_OWNER,
-    _CB_ADMIN_LINK_MSG,
     _CB_ADMIN_LINK_OWNER,
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
@@ -81,19 +80,19 @@ class AdminMixin:
         kb = self.tg.keyboard(
             [
                 [
-                    self.tg.btn("لینک", _CB_ADMIN_LINK_OWNER + owner_id),
-                    self.tg.btn("سقف", _CB_ADMIN_CAP_OWNER + owner_id),
+                    self.tg.btn(i18n.t("admin_op_link"), _CB_ADMIN_LINK_OWNER + owner_id),
+                    self.tg.btn(i18n.t("admin_op_cap"), _CB_ADMIN_CAP_OWNER + owner_id),
                 ],
                 [
-                    self.tg.btn("پرداخت", _CB_ADMIN_PAY_OWNER + owner_id),
-                    self.tg.btn("مسدود/آزاد", _CB_ADMIN_BLOCK_OWNER + owner_id),
+                    self.tg.btn(i18n.t("admin_op_pay"), _CB_ADMIN_PAY_OWNER + owner_id),
+                    self.tg.btn(i18n.t("admin_op_block"), _CB_ADMIN_BLOCK_OWNER + owner_id),
                 ],
                 [
                     self.tg.btn(
                         i18n.t("admin_send_config"), _CB_ADMIN_SEND_CONFIG + owner_id
                     ),
                     self.tg.btn(
-                        i18n.t("admin_link_msg"), _CB_ADMIN_LINK_MSG + owner_id
+                        i18n.t("admin_add_profile"), _CB_ADMIN_ADD_PROFILE_OWNER + owner_id
                     ),
                 ],
                 [
@@ -136,25 +135,18 @@ class AdminMixin:
                 revenue=timeutil.to_fa_digits(str(revenue)),
             )
         )
-        self.tg.send_message(chat_id, "\n".join(lines))
+        # ponytail: دکمه فقط برای ۵۰ سطر اول (محدودیت طول کیبورد تلگرام)
+        kb_rows = [
+            [self.tg.btn(f"👤 {name}", _CB_ADMIN_OWNER + name)]
+            for name, _rx, _tx, _peers in rows[:50]
+        ]
+        kb_rows.append([self.tg.btn(i18n.t("back"), _CB_ADMIN)])
+        self.tg.send_message(chat_id, "\n".join(lines), reply_markup=self.tg.keyboard(kb_rows))
 
     def _admin_reload(self, chat_id: int) -> None:
         n = self._reload_peers()
-        self.tg.send_message(chat_id, i18n.t("admin_reload_ok", n=str(n)))
-
-    def _admin_link_pick(self, chat_id: int) -> None:
-        rows = [
-            [self.tg.btn(owner, _CB_ADMIN_LINK_OWNER + owner)]
-            for owner in self.db.list_owner_ids()[:50]
-        ]
-        if not rows:
-            self.tg.send_message(chat_id, i18n.t("admin_no_users"))
-            return
-        self.tg.send_message(
-            chat_id,
-            i18n.t("admin_prompt_link_peer"),
-            reply_markup=self.tg.keyboard(rows),
-        )
+        kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN)]])
+        self.tg.send_message(chat_id, i18n.t("admin_reload_ok", n=str(n)), reply_markup=kb)
 
     def _admin_link_issue(self, chat_id: int, owner_id: str) -> None:
         peer_name = self.db.representative_peer_for_owner(owner_id)
@@ -164,23 +156,23 @@ class AdminMixin:
         token = make_token()
         self.db.create_ephemeral(token, peer_name, self.cfg.ephemeral_ttl_hours)
         link = build_link(self._bot_username, token)
+        kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN)]])
         self.tg.send_message(
             chat_id,
             i18n.t("admin_link_ok", ttl=str(self.cfg.ephemeral_ttl_hours), url=link),
+            reply_markup=kb,
         )
-
-    def _admin_cap_pick(self, chat_id: int) -> None:
-        rows = [
-            [self.tg.btn(owner, _CB_ADMIN_CAP_OWNER + owner)]
-            for owner in self.db.list_owner_ids()[:50]
-        ]
-        if not rows:
-            self.tg.send_message(chat_id, i18n.t("admin_no_users"))
-            return
+        profiles = " ".join(p.name for p in self.db.list_peers_for_owner(owner_id))
         self.tg.send_message(
             chat_id,
-            i18n.t("admin_prompt_set_cap_peer"),
-            reply_markup=self.tg.keyboard(rows),
+            i18n.t(
+                "admin_link_msg_text",
+                url=link,
+                owner=owner_id,
+                profiles=profiles,
+                price=self.cfg.price_per_gb_toman,
+                ttl=str(self.cfg.ephemeral_ttl_hours),
+            ),
         )
 
     def _admin_cap_set(self, chat_id: int, owner_id: str) -> None:
@@ -189,20 +181,6 @@ class AdminMixin:
             chat_id,
             i18n.t("admin_prompt_cap"),
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
-        )
-
-    def _admin_pay_pick(self, chat_id: int) -> None:
-        rows = [
-            [self.tg.btn(owner, _CB_ADMIN_PAY_OWNER + owner)]
-            for owner in self.db.list_owner_ids()[:50]
-        ]
-        if not rows:
-            self.tg.send_message(chat_id, i18n.t("admin_no_users"))
-            return
-        self.tg.send_message(
-            chat_id,
-            i18n.t("admin_pick_user"),
-            reply_markup=self.tg.keyboard(rows),
         )
 
     def _admin_pay_amount(self, chat_id: int, owner_id: str, admin_id: int = 0) -> None:
@@ -215,20 +193,6 @@ class AdminMixin:
             chat_id,
             i18n.t("admin_prompt_payment_amount"),
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
-        )
-
-    def _admin_block_pick(self, chat_id: int) -> None:
-        rows = [
-            [self.tg.btn(owner, _CB_ADMIN_BLOCK_OWNER + owner)]
-            for owner in self.db.list_owner_ids()[:50]
-        ]
-        if not rows:
-            self.tg.send_message(chat_id, i18n.t("admin_no_users"))
-            return
-        self.tg.send_message(
-            chat_id,
-            i18n.t("admin_prompt_block_peer"),
-            reply_markup=self.tg.keyboard(rows),
         )
 
     def _admin_block_toggle(self, chat_id: int, owner_id: str) -> None:
@@ -248,20 +212,6 @@ class AdminMixin:
             self.tg.send_message(chat_id, i18n.t("admin_block_toggled"))
         except PivpnError as e:
             self.tg.send_message(chat_id, f"🔴 `{e}`")
-
-    def _admin_add_profile_pick(self, chat_id: int) -> None:
-        rows = [
-            [self.tg.btn(owner, _CB_ADMIN_ADD_PROFILE_OWNER + owner)]
-            for owner in self.db.list_owner_ids()[:50]
-        ]
-        if not rows:
-            self.tg.send_message(chat_id, i18n.t("admin_no_users"))
-            return
-        self.tg.send_message(
-            chat_id,
-            i18n.t("admin_prompt_add_profile_owner"),
-            reply_markup=self.tg.keyboard(rows),
-        )
 
     def _admin_add_profile(self, chat_id: int, owner_id: str) -> None:
         existing = {p.name for p in self.db.list_peers()}
@@ -311,21 +261,10 @@ class AdminMixin:
         if sent == 0:
             self.tg.send_message(chat_id, "🔴 هیچ کانفیگی ارسال نشد.")
 
-    def _admin_link_msg(self, chat_id: int, owner_id: str) -> None:
-        peer_name = self.db.representative_peer_for_owner(owner_id)
-        if peer_name is None:
-            self.tg.send_message(chat_id, "🔴 کاربر یافت نشد.")
-            return
-        token = make_token()
-        self.db.create_ephemeral(token, peer_name, self.cfg.ephemeral_ttl_hours)
-        link = build_link(self._bot_username, token)
-        profiles = " ".join(p.name for p in self.db.list_peers_for_owner(owner_id))
-        text = i18n.t(
-            "admin_link_msg_text",
-            url=link,
-            owner=owner_id,
-            profiles=profiles,
-            price=self.cfg.price_per_gb_toman,
-            ttl=str(self.cfg.ephemeral_ttl_hours),
+    def _admin_broadcast_begin(self, chat_id: int) -> None:
+        self._state[chat_id] = {"state": State.ADMIN_BROADCAST}
+        self.tg.send_message(
+            chat_id,
+            i18n.t("admin_prompt_broadcast"),
+            reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
-        self.tg.send_message(chat_id, text)

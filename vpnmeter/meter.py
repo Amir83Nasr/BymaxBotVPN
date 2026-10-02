@@ -76,7 +76,7 @@ class Meter:
                     sampled=0,
                     deltas_applied=0,
                     rolled_over=False,
-                    error=str(exc)[:500],
+                    error=str(exc)[:120],
                 )
 
             # Build a {pubkey: LiveTransfer} for cross-reference with our peers.

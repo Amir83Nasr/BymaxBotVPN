@@ -102,9 +102,8 @@ Logs: `sudo journalctl -u vpn-metering -f`.
 ## Local development
 
 ```bash
-make dev    # dev bot: real Telegram, fake pivpn + scratch DB
-make prod   # production bot: real pivpn/wg, reads .env
-make mock   # offline mock loop: no token, no network
+make dev         # dev bot with hot reload: real Telegram, fake pivpn + scratch DB
+make production  # production bot: real pivpn/wg, reads .env
 ```
 
 Or without make:
@@ -115,18 +114,17 @@ uv sync && uv run pytest -q
 
 Tests are fully offline (fakes for pivpn/wg, temp SQLite).
 
-Live mock loop (no token, no network, both platforms, seed data) —
-same as `make mock`:
+Demo seed (`python -m vpnmeter dev`, `SEED_USERS=<raw_id>:<owner>`):
 
-```bash
-uv run python scripts/dev_run.py
-```
-
-Type `tg /start`, `sr /start`, `press 1`, `tick`, `traffic <peer> <rx_mb> <tx_mb>`.
-
-Demo identities: `tg`=100 alice (user), `sr`=200 bob (user),
-`admin`=1 / `sadmin`=300 (admin + bound user: use the toggle button
-in the admin menu — «🏠 منوی کاربر» — to preview the user menu).
+| Owner | Profiles | Scenario |
+| ----- | -------- | -------- |
+| `dev.alice` | 3 | high usage, cap 10G, partial payment, renamed label |
+| `dev.bob` | 1 | unlimited, partial payment (soroush + telegram) |
+| `dev.karim` | 2 | heavy user over cap 20G, auto-blocked, unpaid |
+| `dev.mina` | 1 | brand-new, zero usage |
+| `dev.omid` | 1 | settled in full, cap 30G |
+| `dev.sara` | 2 | cap 15G, partial payment (soroush) |
+| `dev.reza` | 1 | admin-blocked |
 
 ## Configuration (env)
 

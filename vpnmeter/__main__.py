@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import sys
 
@@ -15,7 +16,9 @@ from .pivpn import Pivpn
 
 def main() -> int:
     cfg = Config.from_env()
-    log = setup_logging(cfg.log_level)
+    log = setup_logging(
+        cfg.log_level, os.path.join(cfg.data_dir, "errors.log")
+    )
 
     if len(sys.argv) > 1 and sys.argv[1] == "dev":
         from .dev import run as dev_run

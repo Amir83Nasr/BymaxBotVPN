@@ -39,15 +39,10 @@ STR = {
     "menu_profiles": "پروفایل‌ها",
     # ── ADMIN MENU ────────────────────────────────────────────
     "menu_admin": "پنل مدیریت",
-    "menu_user_view": "منوی کاربر",
     "admin_add_user": "افزودن کاربر",
     "admin_list_users": "لیست کاربران",
     "admin_usage_report": "گزارش کل مصرف",
-    "admin_send_links": "ساخت لینک موقت",
     "admin_broadcast": "ارسال پیام همگانی",
-    "admin_set_cap": "تنظیم سقف حجم",
-    "admin_record_payment": "ثبت پرداخت",
-    "admin_toggle_block": "مسدود/آزاد سازی",
     "admin_reload": "همگام‌سازی با pivpn",
     # ── STATUS / USAGE ────────────────────────────────────────
     "status_title": "📊 وضعیت فعلی\n",
@@ -122,9 +117,6 @@ STR = {
     "admin_prompt_payment_amount": "مبلغ پرداختی به تومان را وارد کنید:",
     "admin_prompt_payment_gb": "این پرداخت معادل چند گیگ است؟ (عدد صحیح):",
     "admin_prompt_broadcast": "متن پیام همگانی را ارسال کنید:",
-    "admin_prompt_link_peer": "کاربری که برایش لینک موقت می‌سازید را انتخاب کنید:",
-    "admin_prompt_set_cap_peer": "کاربر مورد نظر را انتخاب کنید:",
-    "admin_prompt_block_peer": "کاربر مورد نظر را انتخاب کنید:",
     "admin_add_ok": "✅ کاربر `{name}` با موفقیت ساخته شد.",
     "admin_add_fail": "🔴 ساخت کاربر ناموفق بود:\n`{err}`",
     "admin_link_ok": "🔗 لینک موقت (انقضا {ttl} ساعت):\n{url}",
@@ -133,7 +125,6 @@ STR = {
     "admin_block_toggled": "✅ وضعیت کاربر تغییر کرد.",
     "admin_reload_ok": "✅ {n} کاربر از pivpn همگام‌سازی شد.",
     "admin_no_users": "هیچ کاربری ثبت نشده است.",
-    "admin_pick_user": "کاربر را انتخاب کنید:",
     # ── REPORTS ───────────────────────────────────────────────
     "report_monthly_title": "📈 گزارش ماهانه {period}",
     "report_row": "`{name}` — {used} — بدهی: {due} تومان",
@@ -146,13 +137,15 @@ STR = {
     ),
     # ── ADMIN / ADD PROFILE ───────────────────────────────────
     "admin_add_profile": "افزودن پروفایل",
-    "admin_prompt_add_profile_owner": "برای کدام کاربر پروفایل جدید بسازم؟",
     "admin_profile_added": (
         "✅ پروفایل `{name}` برای `{owner}` ساخته شد.\n"
         "فایل کانفیگ در پیام بعدی ارسال می‌شود."
     ),
-    "admin_send_config": "ارسال کانفیگ",
-    "admin_link_msg": "لینک + پیام آماده",
+    "admin_send_config": "📥 ارسال کانفیگ",
+    "admin_op_link": "🔗 ساخت لینک",
+    "admin_op_cap": "🎯 تنظیم سقف",
+    "admin_op_pay": "💳 ثبت پرداخت",
+    "admin_op_block": "⛔ مسدود/آزاد",
     "admin_link_msg_text": (
         "سلام.\n"
         "این لینک اختصاصی مدیریت VPN بایمکس | Bymax شماست:\n"

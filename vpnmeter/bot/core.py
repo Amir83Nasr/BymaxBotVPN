@@ -17,18 +17,13 @@ from ..tg import Soroush, Telegram, TelegramError
 from .callbacks import (
     _CB_ADMIN,
     _CB_ADMIN_ADD,
-    _CB_ADMIN_ADD_PROFILE,
     _CB_ADMIN_ADD_PROFILE_OWNER,
-    _CB_ADMIN_BLOCK,
     _CB_ADMIN_BLOCK_OWNER,
-    _CB_ADMIN_CAP,
+    _CB_ADMIN_BROADCAST,
     _CB_ADMIN_CAP_OWNER,
-    _CB_ADMIN_LINK,
-    _CB_ADMIN_LINK_MSG,
     _CB_ADMIN_LINK_OWNER,
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
-    _CB_ADMIN_PAY,
     _CB_ADMIN_PAY_OWNER,
     _CB_ADMIN_RELOAD,
     _CB_ADMIN_REPORT,
@@ -49,7 +44,6 @@ from .callbacks import (
     _CB_STATUS,
     _CB_SUPPORT,
     _CB_USAGE,
-    _CB_USER,
 )
 
 log = logging.getLogger(__name__)
@@ -504,27 +498,35 @@ class CoreMixin:
         self.tg.send_message(chat_id, "منوی اصلی:", reply_markup=kb)
 
     def _send_admin_menu(self, chat_id: int) -> None:
-        rows = [
-            [
-                self.tg.btn(i18n.t("admin_add_user"), _CB_ADMIN_ADD),
-                self.tg.btn(i18n.t("admin_add_profile"), _CB_ADMIN_ADD_PROFILE),
-            ],
+        rows: list = []
+        user = self.db.get_user(chat_id)
+        if user:
+            rows += [
+                [
+                    self.tg.btn(i18n.t("menu_status"), _CB_STATUS),
+                    self.tg.btn(i18n.t("menu_my_config"), _CB_CONFIG),
+                ],
+                [
+                    self.tg.btn(i18n.t("menu_usage"), _CB_USAGE),
+                    self.tg.btn(i18n.t("menu_invoice"), _CB_INVOICE),
+                ],
+            ]
+            if len(self.db.list_peers_for_owner(user.peer_name)) > 1:
+                rows.append([self.tg.btn(i18n.t("menu_profiles"), _CB_PROFILES)])
+            rows.append([self.tg.btn(i18n.t("menu_support"), _CB_SUPPORT)])
+        rows += [
             [
                 self.tg.btn(i18n.t("admin_list_users"), _CB_ADMIN_LIST),
                 self.tg.btn(i18n.t("admin_usage_report"), _CB_ADMIN_REPORT),
             ],
             [
-                self.tg.btn(i18n.t("admin_send_links"), _CB_ADMIN_LINK),
-                self.tg.btn(i18n.t("admin_set_cap"), _CB_ADMIN_CAP),
+                self.tg.btn(i18n.t("admin_add_user"), _CB_ADMIN_ADD),
             ],
             [
-                self.tg.btn(i18n.t("admin_record_payment"), _CB_ADMIN_PAY),
-                self.tg.btn(i18n.t("admin_toggle_block"), _CB_ADMIN_BLOCK),
+                self.tg.btn(i18n.t("admin_broadcast"), _CB_ADMIN_BROADCAST),
             ],
             [self.tg.btn(i18n.t("admin_reload"), _CB_ADMIN_RELOAD)],
         ]
-        if self.db.get_user(chat_id):
-            rows.append([self.tg.btn(i18n.t("menu_user_view"), _CB_USER)])
         kb = self.tg.keyboard(rows)
         self.tg.send_message(chat_id, "منوی مدیریت:", reply_markup=kb)
 
@@ -544,6 +546,7 @@ class CoreMixin:
 
         # route
         if data == _CB_BACK:
+            self._state.pop(chat_id, None)
             self._show_menu(chat_id, cq.get("from", {}))
             return
         if data == _CB_STATUS:
@@ -562,9 +565,11 @@ class CoreMixin:
             self._show_invoice(chat_id, user)
             return
         if data == _CB_SUPPORT:
+            kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_BACK)]])
             self.tg.send_message(
                 chat_id,
                 i18n.t("support_text", admin_handle="@" + self.cfg.support_handle),
+                reply_markup=kb,
             )
             return
         if data == _CB_PROFILES:
@@ -598,17 +603,11 @@ class CoreMixin:
             return
 
         # admin routes
-        if data == _CB_USER and user:
-            self._send_user_menu(chat_id)
-            return
         if data == _CB_ADMIN and is_admin:
             self._send_admin_menu(chat_id)
             return
         if data == _CB_ADMIN_ADD and is_admin:
             self._begin_add_user(chat_id)
-            return
-        if data == _CB_ADMIN_ADD_PROFILE and is_admin:
-            self._admin_add_profile_pick(chat_id)
             return
         if data == _CB_ADMIN_LIST and is_admin:
             self._admin_list(chat_id)
@@ -619,17 +618,8 @@ class CoreMixin:
         if data == _CB_ADMIN_RELOAD and is_admin:
             self._admin_reload(chat_id)
             return
-        if data == _CB_ADMIN_LINK and is_admin:
-            self._admin_link_pick(chat_id)
-            return
-        if data == _CB_ADMIN_CAP and is_admin:
-            self._admin_cap_pick(chat_id)
-            return
-        if data == _CB_ADMIN_PAY and is_admin:
-            self._admin_pay_pick(chat_id)
-            return
-        if data == _CB_ADMIN_BLOCK and is_admin:
-            self._admin_block_pick(chat_id)
+        if data == _CB_ADMIN_BROADCAST and is_admin:
+            self._admin_broadcast_begin(chat_id)
             return
 
         # admin per-owner callbacks
@@ -661,9 +651,4 @@ class CoreMixin:
             owner = data[len(_CB_ADMIN_SEND_CONFIG) :]
             self._admin_send_config(chat_id, owner)
             return
-        if data.startswith(_CB_ADMIN_LINK_MSG) and is_admin:
-            owner = data[len(_CB_ADMIN_LINK_MSG) :]
-            self._admin_link_msg(chat_id, owner)
-            return
-
         self.tg.send_message(chat_id, i18n.t("unknown_command"))

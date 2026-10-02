@@ -136,7 +136,15 @@ def test_dev_seed_binds_platform_owners():
         assert [p.name for p in fake.list_peers()] == [
             "dev-alice-m1",
             "dev-alice-m2",
+            "dev-alice-lap1",
             "dev-bob-m1",
+            "dev-karim-m1",
+            "dev-karim-m2",
+            "dev-mina-m1",
+            "dev-omid-m1",
+            "dev-sara-m1",
+            "dev-sara-mob1",
+            "dev-reza-m1",
         ]
     finally:
         del os.environ["SEED_USERS"]

@@ -94,7 +94,7 @@ class Pivpn:
             raise PivpnError(f"timeout running {argv[0]}") from exc
         if check and proc.returncode != 0:
             stderr = (proc.stderr or "").strip()
-            raise PivpnError(f"{argv[0]} exit {proc.returncode}: {stderr[:300]}")
+            raise PivpnError(f"{argv[0]} exit {proc.returncode}: {stderr[:120]}")
         return proc.stdout
 
     def _pivpn_argv(self, subcmd: list[str]) -> list[str]:

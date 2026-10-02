@@ -3,12 +3,20 @@
 ``[TAG]`` lines, soft 256-color palette on TTY (tag only, rest dim),
 plain under systemd/journald. stdlib only.
 
-Usage: `setup_logging(cfg.log_level)` once in `__main__.main()`.
+Console stays one line per record (trimmed); full tracebacks go to
+``<data_dir>/errors.log`` (rotated) when `setup_logging` gets an
+`error_path`.
+
+Usage: `setup_logging(cfg.log_level, os.path.join(cfg.data_dir, "errors.log"))`
+once in `__main__.main()`.
 """
 
 from __future__ import annotations
 
 import logging
+import logging.handlers
+import os
+import re
 import sys
 
 # Soft 256-color tags: muted, not neon. Only the tag is colored;
@@ -32,6 +40,14 @@ _DIM = "\x1b[2;38;5;242m"
 _RESET = "\x1b[0m"
 _DATEFMT = "%H:%M:%S"
 _MOD_WIDTH = 12
+_MAX_MSG = 160  # one line stays one line; overflow ends with …
+
+_TOKEN_RE = re.compile(r"\b\d+:[A-Za-z0-9_-]{10,}\b")
+
+
+def _redact(text: str) -> str:
+    """Strip bot tokens (`123:SECRET`) so logs never leak them."""
+    return _TOKEN_RE.sub("<token>", text)
 
 
 def _short(name: str) -> str:
@@ -42,21 +58,38 @@ def _short(name: str) -> str:
     return name.rsplit(".", 1)[-1]
 
 
-class _PrettyFormatter(logging.Formatter):
-    """`ts [TAG] mod - msg`. Color (TTY) or plain (journald)."""
+def _tidy(text: str, limit: int = _MAX_MSG) -> str:
+    """One line, collapsed whitespace, cut with … past limit."""
+    one = " ".join(text.split())
+    if len(one) > limit:
+        return one[: limit - 1].rstrip() + "…"
+    return one
 
-    def __init__(self, *, color: bool) -> None:
+
+class _PrettyFormatter(logging.Formatter):
+    """`ts [TAG] mod - msg`. Trimmed console line or full file record."""
+
+    def __init__(self, *, color: bool, full: bool = False) -> None:
         super().__init__(datefmt=_DATEFMT)
         self._color = color
+        self._full = full
 
     def format(self, record: logging.LogRecord) -> str:
         tag = _TAG.get(record.levelname, record.levelname)
         field = f"[{tag}]".ljust(_TAG_WIDTH)
         ts = self.formatTime(record, self.datefmt)
         mod = _short(record.name)[:_MOD_WIDTH].ljust(_MOD_WIDTH)
-        msg = record.getMessage()
+        if self._full:
+            msg = _redact(record.getMessage())
+            if record.exc_info:
+                msg += "\n" + _redact(self.formatException(record.exc_info))
+            return f"{ts} {field} {mod} - {msg}"
+        msg = _tidy(_redact(record.getMessage()))
         if record.exc_info:
-            msg += "\n" + self.formatException(record.exc_info)
+            tb = self.formatException(record.exc_info).strip().splitlines()
+            last = tb[-1].strip() if tb else ""
+            if last:
+                msg = f"{msg} | exc={_tidy(_redact(last), 120)}"
         if not self._color:
             return f"{ts} {field} {mod} - {msg}"
         ink = _INK.get(record.levelname, "")
@@ -67,8 +100,12 @@ class _PrettyFormatter(logging.Formatter):
         )
 
 
-def setup_logging(level: str) -> logging.Logger:
-    """Configure the root logger once; return the `vpnmeter` logger."""
+def setup_logging(level: str, error_path: str = "") -> logging.Logger:
+    """Configure the root logger once; return the `vpnmeter` logger.
+
+    Console gets the trimmed one-line style; `error_path` (when given)
+    gets a rotated file with full tracebacks (WARNING+).
+    """
     name = (level or "INFO").upper()
     lvl = getattr(logging, name, None)
     if not isinstance(lvl, int):
@@ -81,7 +118,22 @@ def setup_logging(level: str) -> logging.Logger:
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(_PrettyFormatter(color=sys.stderr.isatty()))
     root.addHandler(handler)
-    # ponytail: no JSON/file handlers; add when log shipping needs it.
+    if error_path:
+        try:
+            parent = os.path.dirname(error_path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            fh = logging.handlers.RotatingFileHandler(
+                error_path, maxBytes=1_000_000, backupCount=3, encoding="utf-8"
+            )
+            fh.setLevel(logging.WARNING)
+            fh.setFormatter(_PrettyFormatter(color=False, full=True))
+            root.addHandler(fh)
+        except OSError as exc:
+            logging.getLogger("vpnmeter").warning(
+                "event=log-file-error path=%s err=%s", error_path, exc
+            )
+    # ponytail: no JSON handler; add when log shipping needs it.
     logging.getLogger("urllib3").setLevel(logging.WARNING)
     log = logging.getLogger("vpnmeter")
     if name != (level or "").upper():

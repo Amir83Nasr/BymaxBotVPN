@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Hot-reload wrapper for dev: restart bot on *.py change (stdlib only).
 
-Usage: uv run python scripts/dev_watch.py [dev|mock]  (default: dev)
-  dev  -> python -m vpnmeter dev (real Telegram, fake pivpn/scratch DB)
-  mock -> python scripts/dev_run.py (offline mock loop)
+Usage: uv run python scripts/dev_watch.py
+  runs `python -m vpnmeter dev` (real Telegram, fake pivpn/scratch DB)
 
 Polls mtimes every 0.5s; kills + restarts child on change. Ctrl-C exits.
 """
@@ -53,13 +52,9 @@ def stop(proc: subprocess.Popen) -> None:
 
 
 def main() -> int:
-    mode = sys.argv[1] if len(sys.argv) > 1 else "dev"
-    if mode == "dev":
-        cmd = [sys.executable, "-m", "vpnmeter", "dev"]
-    elif mode == "mock":
-        cmd = [sys.executable, os.path.join(ROOT, "scripts", "dev_run.py")]
-    else:
-        cmd = [sys.executable, *sys.argv[1:]]
+    cmd = [sys.executable, "-m", "vpnmeter", "dev"]
+    if len(sys.argv) > 1:
+        cmd = [sys.executable, "-m", "vpnmeter", *sys.argv[1:]]
     last = snapshot()
     log(f"[watch] start: {' '.join(cmd)}")
     proc = subprocess.Popen(cmd, cwd=ROOT)

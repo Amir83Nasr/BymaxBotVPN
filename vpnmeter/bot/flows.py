@@ -170,5 +170,7 @@ class FlowsMixin:
                 log.warning(
                     "event=broadcast-error user=%s err=%s", u.telegram_id, e
                 )
-        self.tg.send_message(chat_id, f"✅ پیام به {sent} کاربر ارسال شد.")
+        from .callbacks import _CB_ADMIN
+        kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN)]])
+        self.tg.send_message(chat_id, f"✅ پیام به {sent} کاربر ارسال شد.", reply_markup=kb)
         self._state.pop(chat_id, None)
