@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from .. import i18n, timeutil
+from ..links import build_link, make_token
 from ..pivpn import PivpnError
-from ..tg import TelegramError
 from .callbacks import State
 
 log = logging.getLogger(__name__)
@@ -47,6 +48,15 @@ class FlowsMixin:
             return True
         if state == State.ADMIN_BROADCAST:
             self._state_broadcast(chat_id, text)
+            return True
+        if state == State.ADMIN_LIST_SEARCH:
+            self._state.pop(chat_id, None)
+            self._admin_list(chat_id, 0, (text or "").strip())
+            return True
+        if state == State.ADMIN_ADD_PROFILE_LABEL:
+            owner = st.get("peer", "")
+            label = (text or "").strip()[:30]
+            self._admin_add_profile_create(chat_id, owner, label)
             return True
         return False
 
@@ -96,6 +106,19 @@ class FlowsMixin:
             owner_id = self.db.get_owner_id_for_peer(name) or name
             self.db.set_owner_cap(owner_id, timeutil.current_period(), cap)
             self.tg.send_message(chat_id, i18n.t("admin_add_ok", name=name))
+            # A9: auto-issue invite link right after creation
+            try:
+                token = make_token()
+                self.db.create_ephemeral(token, name, self.cfg.ephemeral_ttl_hours)
+                link = build_link(self._bot_username, token)
+                self.tg.send_message(
+                    chat_id,
+                    i18n.t(
+                        "admin_link_ok", ttl=str(self.cfg.ephemeral_ttl_hours), url=link
+                    ),
+                )
+            except Exception:
+                log.exception("event=auto-link-error owner=%s", owner_id)
         except PivpnError as e:
             self.tg.send_message(chat_id, i18n.t("admin_add_fail", err=str(e)))
         finally:
@@ -115,13 +138,14 @@ class FlowsMixin:
             i18n.t(
                 "admin_cap_ok",
                 peer=st["peer"],
-                period=timeutil.current_period(),
+                period=timeutil.period_label_fa(timeutil.current_period()),
                 cap=str(cap),
             ),
         )
         self._state.pop(chat_id, None)
 
     def _state_pay_amount(self, chat_id: int, st: dict, text: str) -> None:
+        # A3: single question — gb auto-derived from amount
         try:
             amt = int(text)
             if amt <= 0:
@@ -129,11 +153,32 @@ class FlowsMixin:
         except ValueError:
             self.tg.send_message(chat_id, "🔴 مبلغ به عدد صحیح تومان وارد شود.")
             return
-        st["state"] = State.ADMIN_PAY_GB
-        st["amount"] = amt
-        self.tg.send_message(chat_id, i18n.t("admin_prompt_payment_gb"))
+        price = max(1, self.cfg.price_per_gb_toman)
+        gb = math.ceil(amt / price)
+        self.db.add_owner_payment(
+            st["peer"],
+            timeutil.current_period(),
+            amt,
+            gb,
+            st.get("admin_id", 0),
+        )
+        try:
+            self._unblock_if_settled(st["peer"])
+        except Exception:
+            log.exception("event=pay-unblock-error owner=%s", st["peer"])
+        self.tg.send_message(
+            chat_id,
+            i18n.t(
+                "admin_payment_ok",
+                peer=st["peer"],
+                period=timeutil.period_label_fa(timeutil.current_period()),
+            )
+            + f" ({timeutil.to_fa_digits(str(gb))} گیگ)",
+        )
+        self._state.pop(chat_id, None)
 
     def _state_pay_gb(self, chat_id: int, st: dict, text: str) -> None:
+        # legacy fallback (kept for in-flight states from before upgrade)
         try:
             gb = int(text)
             if gb < 0:
@@ -151,26 +196,16 @@ class FlowsMixin:
         self.tg.send_message(
             chat_id,
             i18n.t(
-                "admin_payment_ok", peer=st["peer"], period=timeutil.current_period()
+                "admin_payment_ok",
+                peer=st["peer"],
+                period=timeutil.period_label_fa(timeutil.current_period())
             ),
         )
         self._state.pop(chat_id, None)
 
     def _state_broadcast(self, chat_id: int, text: str) -> None:
-        # send to all bound users (no media)
-        users = []
-        for owner in self.db.list_owner_ids():
-            users += self.db.list_users_for_owner(owner)
-        sent = 0
-        for u in users:
-            try:
-                self._sender_for(u.telegram_id).send_message(u.telegram_id, text)
-                sent += 1
-            except TelegramError as e:
-                log.warning(
-                    "event=broadcast-error user=%s err=%s", u.telegram_id, e
-                )
-        from .callbacks import _CB_ADMIN
-        kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN)]])
-        self.tg.send_message(chat_id, f"✅ پیام به {sent} کاربر ارسال شد.", reply_markup=kb)
-        self._state.pop(chat_id, None)
+        # A7: preview + confirm instead of immediate send
+        if not (text or "").strip():
+            self.tg.send_message(chat_id, "🔴 متن خالی است.")
+            return
+        self._admin_broadcast_preview(chat_id, text)

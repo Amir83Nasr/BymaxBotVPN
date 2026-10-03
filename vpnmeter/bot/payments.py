@@ -8,6 +8,7 @@ from .. import i18n, timeutil
 from .callbacks import (
     _CB_BACK,
     _CB_PAY_PREV_2,
+    _CB_PAY_PREV_3,
 )
 
 log = logging.getLogger(__name__)
@@ -39,13 +40,27 @@ class PaymentsMixin:
             )
             kb = self.tg.keyboard(
                 [
-                    [self.tg.btn(i18n.t("pay_confirm_btn2"), _CB_PAY_PREV_2)],
+                    [self.tg.btn(i18n.t("pay_confirm_btn1"), _CB_PAY_PREV_2)],
                     [self.tg.btn(i18n.t("pay_confirm_cancel"), _CB_BACK)],
                 ]
             )
             self.tg.send_message(chat_id, text, reply_markup=kb)
             return
-        # step 2: record one lifetime-balancing payment against the oldest unpaid period
+        if step == 2:
+            text = i18n.t(
+                "pay_confirm_step2",
+                due=timeutil.to_fa_digits(str(due)),
+                period="کل حساب (تا امروز)",
+            )
+            kb = self.tg.keyboard(
+                [
+                    [self.tg.btn(i18n.t("pay_confirm_btn2"), _CB_PAY_PREV_3)],
+                    [self.tg.btn(i18n.t("pay_confirm_cancel"), _CB_BACK)],
+                ]
+            )
+            self.tg.send_message(chat_id, text, reply_markup=kb)
+            return
+        # step 3: record one lifetime-balancing payment against the oldest unpaid period
         try:
             rx, tx = self.db.owner_lifetime_usage(user.peer_name)
             gb = (rx + tx + 1024**3 - 1) // (1024**3)

@@ -17,8 +17,10 @@ _CB_PROFILE_USAGE = "pru<"
 _CB_PROFILE_INVOICE = "pri<"
 _CB_PROFILE_CONFIG = "prc<"
 _CB_PROFILE_RENAME = "prr<"
+_CB_PROFILE_QR = "prq<"
 _CB_PAY_PREV = "ppv"
 _CB_PAY_PREV_2 = "ppv2"
+_CB_PAY_PREV_3 = "ppv3"
 _CB_ADMIN = "adm"
 _CB_ADMIN_ADD = "a_add"
 _CB_ADMIN_ADD_PROFILE_OWNER = "a_apo<"
@@ -32,6 +34,11 @@ _CB_ADMIN_LINK_OWNER = "a_lp<"
 _CB_ADMIN_BLOCK_OWNER = "a_bp<"
 _CB_ADMIN_OWNER = "a_ow<"
 _CB_ADMIN_SEND_CONFIG = "a_cfg<"
+_CB_ADMIN_LIST_PAGE = "a_lp@"
+_CB_ADMIN_SEARCH = "a_q"
+_CB_ADMIN_BCAST_OK = "a_bc_ok"
+_CB_ADMIN_BCAST_NO = "a_bc_no"
+_CB_ADMIN_CFG_ONE = "a_c1<"
 
 
 # Conversation states (per chat) for text-input flows.
@@ -43,6 +50,9 @@ class State:
     ADMIN_PAY_AMOUNT = "pay_amt"
     ADMIN_PAY_GB = "pay_gb"
     ADMIN_BROADCAST = "bcast"
+    ADMIN_BROADCAST_CONFIRM = "bcast_ok"
     ADMIN_CAP_VALUE = "cap_val"
+    ADMIN_LIST_SEARCH = "list_q"
+    ADMIN_ADD_PROFILE_LABEL = "add_pro_label"
     # multi-step memory:
     # state_value[chat_id] = {"state": ..., "peer": ..., "amount": ...}

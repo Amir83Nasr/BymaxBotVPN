@@ -18,24 +18,31 @@ from .callbacks import (
     _CB_ADMIN,
     _CB_ADMIN_ADD,
     _CB_ADMIN_ADD_PROFILE_OWNER,
+    _CB_ADMIN_BCAST_NO,
+    _CB_ADMIN_BCAST_OK,
     _CB_ADMIN_BLOCK_OWNER,
     _CB_ADMIN_BROADCAST,
     _CB_ADMIN_CAP_OWNER,
+    _CB_ADMIN_CFG_ONE,
     _CB_ADMIN_LINK_OWNER,
     _CB_ADMIN_LIST,
+    _CB_ADMIN_LIST_PAGE,
     _CB_ADMIN_OWNER,
     _CB_ADMIN_PAY_OWNER,
     _CB_ADMIN_RELOAD,
     _CB_ADMIN_REPORT,
+    _CB_ADMIN_SEARCH,
     _CB_ADMIN_SEND_CONFIG,
     _CB_BACK,
     _CB_CONFIG,
     _CB_INVOICE,
     _CB_PAY_PREV,
     _CB_PAY_PREV_2,
+    _CB_PAY_PREV_3,
     _CB_PROFILE_CONFIG,
     _CB_PROFILE_INVOICE,
     _CB_PROFILE_OPEN,
+    _CB_PROFILE_QR,
     _CB_PROFILE_RENAME,
     _CB_PROFILE_STATUS,
     _CB_PROFILE_USAGE,
@@ -404,9 +411,11 @@ class CoreMixin:
             )
             return
         if text.startswith("/support"):
+            kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_BACK)]])
             self.tg.send_message(
                 chat_id,
                 i18n.t("support_text", admin_handle="@" + self.cfg.support_handle),
+                reply_markup=kb,
             )
             return
         # text-input conversation flows
@@ -487,8 +496,7 @@ class CoreMixin:
             ],
         ]
         user = self.db.get_user(chat_id)
-        if user and len(self.db.list_peers_for_owner(user.peer_name)) > 1:
-            rows.append([self.tg.btn(i18n.t("menu_profiles"), _CB_PROFILES)])
+        rows.append([self.tg.btn(i18n.t("menu_profiles"), _CB_PROFILES)])
         rows.append([self.tg.btn(i18n.t("menu_support"), _CB_SUPPORT)])
         if user and self._is_admin(
             "soroush" if chat_id < 0 else "telegram", abs(chat_id)
@@ -511,8 +519,7 @@ class CoreMixin:
                     self.tg.btn(i18n.t("menu_invoice"), _CB_INVOICE),
                 ],
             ]
-            if len(self.db.list_peers_for_owner(user.peer_name)) > 1:
-                rows.append([self.tg.btn(i18n.t("menu_profiles"), _CB_PROFILES)])
+            rows.append([self.tg.btn(i18n.t("menu_profiles"), _CB_PROFILES)])
             rows.append([self.tg.btn(i18n.t("menu_support"), _CB_SUPPORT)])
         rows += [
             [
@@ -581,6 +588,9 @@ class CoreMixin:
         if data == _CB_PAY_PREV_2:
             self._pay_confirm(chat_id, user, step=2)
             return
+        if data == _CB_PAY_PREV_3:
+            self._pay_confirm(chat_id, user, step=3)
+            return
 
         # per-profile user routes
         if data.startswith(_CB_PROFILE_OPEN):
@@ -598,6 +608,9 @@ class CoreMixin:
         if data.startswith(_CB_PROFILE_CONFIG):
             self._send_profile_config(chat_id, user, data[len(_CB_PROFILE_CONFIG) :])
             return
+        if data.startswith(_CB_PROFILE_QR):
+            self._send_profile_qr(chat_id, user, data[len(_CB_PROFILE_QR) :])
+            return
         if data.startswith(_CB_PROFILE_RENAME):
             self._begin_profile_rename(chat_id, user, data[len(_CB_PROFILE_RENAME) :])
             return
@@ -611,6 +624,22 @@ class CoreMixin:
             return
         if data == _CB_ADMIN_LIST and is_admin:
             self._admin_list(chat_id)
+            return
+        if data == _CB_ADMIN_SEARCH and is_admin:
+            self._admin_list_search_begin(chat_id)
+            return
+        if data.startswith(_CB_ADMIN_LIST_PAGE) and is_admin:
+            try:
+                page = int(data[len(_CB_ADMIN_LIST_PAGE):])
+            except ValueError:
+                page = 0
+            self._admin_list(chat_id, page)
+            return
+        if data == _CB_ADMIN_BCAST_OK and is_admin:
+            self._admin_broadcast_send(chat_id)
+            return
+        if data == _CB_ADMIN_BCAST_NO and is_admin:
+            self._admin_broadcast_begin(chat_id)
             return
         if data == _CB_ADMIN_REPORT and is_admin:
             self._admin_report(chat_id)
@@ -650,5 +679,13 @@ class CoreMixin:
         if data.startswith(_CB_ADMIN_SEND_CONFIG) and is_admin:
             owner = data[len(_CB_ADMIN_SEND_CONFIG) :]
             self._admin_send_config(chat_id, owner)
+            return
+        if data.startswith(_CB_ADMIN_CFG_ONE) and is_admin:
+            peer_name = data[len(_CB_ADMIN_CFG_ONE) :]
+            peer = self.db.get_peer(peer_name)
+            if peer is None:
+                self.tg.send_message(chat_id, i18n.t("not_authorized"))
+                return
+            self._admin_send_config_one(chat_id, peer.owner_id, peer.name)
             return
         self.tg.send_message(chat_id, i18n.t("unknown_command"))

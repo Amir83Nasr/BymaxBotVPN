@@ -9,11 +9,11 @@ from .callbacks import (
     _CB_PROFILE_CONFIG,
     _CB_PROFILE_INVOICE,
     _CB_PROFILE_OPEN,
+    _CB_PROFILE_QR,
     _CB_PROFILE_RENAME,
     _CB_PROFILE_STATUS,
     _CB_PROFILE_USAGE,
     _CB_PROFILES,
-    _CB_QR,
     State,
 )
 
@@ -35,7 +35,7 @@ class ProfilesMixin:
             return
         peers = self.db.list_peers_for_owner(user.peer_name)
         if not peers:
-            self.tg.send_message(chat_id, i18n.t("admin_no_users"))
+            self.tg.send_message(chat_id, i18n.t("profile_no_data"))
             return
         rows = [
             [
@@ -169,8 +169,12 @@ class ProfilesMixin:
         period = timeutil.current_period()
         mrow = self.db.get_month(peer.name, period)
         total = (mrow.rx_bytes + mrow.tx_bytes) if mrow else 0
-        gb = (total + 1024**3 - 1) // (1024**3)
+        gb = (total + 1024**3 - 1) // (1024**3) if total > 0 else 0
         gross = gb * self.cfg.price_per_gb_toman
+        orx, otx, _cap = self.db.get_owner_month_total(user.peer_name, period)
+        ototal = orx + otx
+        share = (total / ototal * 100) if ototal > 0 else 0
+        lifetime_due = self._lifetime_due(user.peer_name)
         lines = [
             i18n.t("invoice_title", period=timeutil.period_label_fa(period)),
             f"📱 پروفایل: `{peer.display_name or peer.name}`",
@@ -180,8 +184,10 @@ class ProfilesMixin:
                 price=timeutil.to_fa_digits(str(self.cfg.price_per_gb_toman)),
             ),
             i18n.t("invoice_total", total=timeutil.to_fa_digits(str(gross))),
+            f"📊 سهم از مصرف کل: {timeutil.to_fa_digits(f'{share:.0f}')}٪",
         ]
-        lines.append("💡 پرداخت‌ها روی کل حساب شما حساب می‌شود.")
+        lines.append("💡 پرداخت روی کل حساب انجام می‌شود."
+            + f" بدهی کل: {timeutil.to_fa_digits(str(lifetime_due))} تومان.")
         kb = self.tg.keyboard(
             [
                 [
@@ -207,17 +213,41 @@ class ProfilesMixin:
             chat_id,
             cfg_text.encode("utf-8"),
             filename=f"{peer.name}.conf",
-            caption=f"{i18n.t('config_caption')}\n`{peer.name}`",
+            caption=f"{i18n.t('config_caption')}\n`{peer.display_name or peer.name}`",
         )
         kb = self.tg.keyboard(
             [
                 [
-                    self.tg.btn("QR Code", _CB_QR),
+                    self.tg.btn("QR Code", _CB_PROFILE_QR + peer.name),
                     self.tg.btn(i18n.t("back"), _CB_PROFILE_OPEN + peer.name),
                 ]
             ]
         )
         self.tg.send_message(chat_id, i18n.t("config_qr"), reply_markup=kb)
+
+    def _send_profile_qr(self, chat_id: int, user, peer_name: str) -> None:
+        peer = self._owner_peer(user, peer_name)
+        if peer is None:
+            self.tg.send_message(chat_id, i18n.t("not_authorized"))
+            return
+        try:
+            import io
+
+            import segno
+
+            cfg_text = self.pivpn.read_client_config(peer.name)
+            qr = segno.make(cfg_text, error="m")
+            buf = io.BytesIO()
+            qr.save(buf, kind="png", scale=8, border=2)
+            self.tg.send_photo(
+                chat_id,
+                buf.getvalue(),
+                caption=f"📱 QR — `{peer.display_name or peer.name}`",
+            )
+        except ImportError:
+            self.tg.send_message(chat_id, "🔴 ماژول QR نصب نیست (segno).")
+        except PivpnError as e:
+            self.tg.send_message(chat_id, i18n.t("config_missing") + f"\n`{e}`")
 
     def _begin_profile_rename(self, chat_id: int, user, peer_name: str) -> None:
         peer = self._owner_peer(user, peer_name)

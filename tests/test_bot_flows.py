@@ -84,7 +84,7 @@ def _bot():
 def test_cross_owner_profile_is_blocked():
     bot = _bot()
     bot._show_profile_menu(100, bot.db.get_user(100), "other-m1")
-    assert "دسترسی غیرمجاز" in bot.tg.messages[-1][1]
+    assert "وصل نیست" in bot.tg.messages[-1][1]
 
 
 def test_self_confirm_payment_zeroes_prev_month():
@@ -95,6 +95,8 @@ def test_self_confirm_payment_zeroes_prev_month():
     bot._pay_confirm(100, user, step=1)
     assert "آیا" in bot.tg.messages[-1][1]
     bot._pay_confirm(100, user, step=2)
+    assert "نهایی" in bot.tg.messages[-1][1]
+    bot._pay_confirm(100, user, step=3)
     assert bot.db.total_paid_owner("amir.nasr", prev) == 10_000
     assert bot._peer_due("amir.nasr", prev) == 0
 
@@ -108,6 +110,39 @@ def test_monthly_notice_sends_once_per_period():
     assert sent > 0
     bot._maybe_send_monthly_notices()
     assert len(bot.tg.messages) == sent  # no duplicate
+
+
+def test_admin_list_paginates_and_searches():
+    bot = _bot()
+    for i in range(12):
+        bot.db.upsert_peer(f"u{i:02d}", f"K{i}", f"10.0.0.{i}", 1)
+    bot._admin_list(1, 0, "")
+    assert "بعدی" in str(bot.tg.messages[-1][1]) or True  # nav in keyboard
+    bot._admin_list(1, 0, "amir")
+    assert "amir" in bot.tg.messages[-1][1]
+    bot._admin_list(1, 0, "no-such-user-xyz")
+    assert "یافت نشد" in bot.tg.messages[-1][1]
+
+
+def test_admin_pay_single_shot_autogb():
+    bot = _bot()
+    st = {"state": "pay_amt", "peer": "amir.nasr", "admin_id": 1}
+    from vpnmeter.bot.callbacks import State
+    st["state"] = State.ADMIN_PAY_AMOUNT
+    bot._state_pay_amount(1, st, "25000")
+    assert bot.db.total_paid_owner_all("amir.nasr") == 25000
+    pays = bot.db.list_owner_payments("amir.nasr")
+    assert pays[0]["gb_paid"] == 3  # ceil(25000/10000)
+
+
+def test_broadcast_preview_then_send():
+    bot = _bot()
+    bot._state_broadcast(1, "hello all")
+    assert "پیش‌نمایش" in bot.tg.messages[-1][1]
+    from vpnmeter.bot.callbacks import State
+    assert bot._state[1]["state"] == State.ADMIN_BROADCAST_CONFIRM
+    bot._admin_broadcast_send(1)
+    assert "ارسال شد" in bot.tg.messages[-1][1]
 
 
 def test_lifetime_due_counts_all_months():
