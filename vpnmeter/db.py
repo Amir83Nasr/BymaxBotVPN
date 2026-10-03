@@ -62,7 +62,7 @@ CREATE INDEX IF NOT EXISTS idx_usage_peer_ts ON usage_points(peer_name, ts);
 
 CREATE TABLE IF NOT EXISTS months (
     peer_name       TEXT NOT NULL REFERENCES peers(name),
-    period          TEXT NOT NULL,             -- 'YYYY-MM' (Asia/Tehran)
+    period          TEXT NOT NULL,             -- Jalali 'YYYY-MM' (Asia/Tehran)
     rx_bytes        INTEGER NOT NULL DEFAULT 0,-- metered delta this period
     tx_bytes        INTEGER NOT NULL DEFAULT 0,
     cap_gb          INTEGER NOT NULL DEFAULT 0,-- 0 = unlimited

@@ -30,11 +30,11 @@ Single-process Python bot. One Telegram polling loop + one metering thread. SQLi
 | `vpnmeter/meter.py` | sampling, deltas, rollover, blocking |
 | `vpnmeter/tg.py` | thin Bot API client (`requests` only) |
 | `vpnmeter/owners.py` | peer name → `owner_id` grouping |
-| `vpnmeter/timeutil.py` | `Asia/Tehran` periods `YYYY-MM`, FA formatting |
+| `vpnmeter/timeutil.py` | Jalali `Asia/Tehran` periods `YYYY-MM`, FA formatting |
 | `vpnmeter/links.py` | opaque single-use `?start=<token>` |
 | `vpnmeter/i18n.py` | all Persian strings |
 
-No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All money in integer toman. All periods in Tehran time.
+No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All money in integer toman. All periods are Jalali months in Tehran time.
 
 ## Data flow
 
