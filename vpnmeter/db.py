@@ -391,18 +391,26 @@ class DB:
             c.execute("UPDATE ephemeral_links SET used=1 WHERE token=?", (token,))
             return row["peer_name"]
 
-    def bind_ephemeral_user(
+    def claim_ephemeral(
         self, token: str, telegram_id: int, display_name: str | None, is_admin: bool
-    ) -> str | None:
-        """Atomically consume a start token and bind the Telegram user to its owner."""
+    ) -> tuple[str | None, str]:
+        """Atomically consume a start token and bind the Telegram user.
+
+        Returns (owner_id, reason); reason is "ok", "used", "expired", or
+        "missing". owner_id is None unless reason is "ok".
+        """
         now = int(time.time())
         with self._tx() as c:
             row = c.execute(
                 "SELECT peer_name, expires_at, used FROM ephemeral_links WHERE token=?",
                 (token,),
             ).fetchone()
-            if row is None or row["used"] or row["expires_at"] < now:
-                return None
+            if row is None:
+                return None, "missing"
+            if row["used"]:
+                return None, "used"
+            if row["expires_at"] < now:
+                return None, "expired"
             owner_row = c.execute(
                 "SELECT owner_id FROM peers WHERE name=?", (row["peer_name"],)
             ).fetchone()
@@ -418,7 +426,27 @@ class DB:
                 (telegram_id, owner_id, display_name, now, 1 if is_admin else 0),
             )
             c.execute("UPDATE ephemeral_links SET used=1 WHERE token=?", (token,))
-            return owner_id
+            return owner_id, "ok"
+
+    def bind_ephemeral_user(
+        self, token: str, telegram_id: int, display_name: str | None, is_admin: bool
+    ) -> str | None:
+        """Consume a start token and bind the Telegram user to its owner."""
+        owner_id, _reason = self.claim_ephemeral(
+            token, telegram_id, display_name, is_admin
+        )
+        return owner_id
+
+    def revoke_ephemeral_for_owner(self, owner_id: str) -> int:
+        """Invalidate every unused invite link of an owner's profiles."""
+        with self._tx() as c:
+            cur = c.execute(
+                """DELETE FROM ephemeral_links
+                   WHERE used=0 AND peer_name IN
+                     (SELECT name FROM peers WHERE owner_id=?)""",
+                (owner_id,),
+            )
+            return cur.rowcount or 0
 
     def cleanup_expired_ephemeral(self) -> int:
         now = int(time.time())

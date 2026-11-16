@@ -23,6 +23,7 @@ from .callbacks import (
     _CB_ADMIN_JOIN_OK,
     _CB_ADMIN_JOINS,
     _CB_ADMIN_LINK_OWNER,
+    _CB_ADMIN_LINK_REVOKE,
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
     _CB_ADMIN_PAY_OWNER,
@@ -379,11 +380,12 @@ class CoreMixin:
                 + " "
                 + (from_user.get("last_name") or "")
             )
-            owner_id = self.db.bind_ephemeral_user(
+            owner_id, reason = self.db.claim_ephemeral(
                 payload, tg_id, display.strip(), is_admin
             )
             if owner_id is None:
-                self.tg.send_message(chat_id, i18n.t("link_expired"))
+                key = "link_used" if reason == "used" else "link_expired"
+                self.tg.send_message(chat_id, i18n.t(key))
                 return
             self.tg.send_message(chat_id, i18n.t("link_bound", peer=owner_id))
             self._show_menu(chat_id, from_user)
@@ -497,6 +499,10 @@ class CoreMixin:
         if data.startswith(_CB_ADMIN_LINK_OWNER) and is_admin:
             owner = data[len(_CB_ADMIN_LINK_OWNER) :]
             self._admin_link_issue(chat_id, owner)
+            return
+        if data.startswith(_CB_ADMIN_LINK_REVOKE) and is_admin:
+            owner = data[len(_CB_ADMIN_LINK_REVOKE) :]
+            self._admin_link_revoke(chat_id, owner)
             return
         if data.startswith(_CB_ADMIN_CAP_OWNER) and is_admin:
             owner = data[len(_CB_ADMIN_CAP_OWNER) :]

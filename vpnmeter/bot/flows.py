@@ -7,9 +7,14 @@ import math
 from typing import Any
 
 from .. import i18n, timeutil
-from ..links import build_link, make_token
 from ..pivpn import PivpnError
-from .callbacks import State
+from .callbacks import (
+    _CB_ADMIN,
+    _CB_ADMIN_LIST,
+    _CB_ADMIN_OWNER,
+    _CB_BACK,
+    State,
+)
 
 log = logging.getLogger(__name__)
 
@@ -43,27 +48,39 @@ class FlowsMixin:
         return False
 
     def _state_add_name(self, chat_id: int, text: str) -> None:
-        try:
-            from ..pivpn import assert_name
+        from ..pivpn import assert_name
 
-            name = assert_name(text)
-        except PivpnError as e:
-            self.tg.send_message(chat_id, f"{e}")
+        try:
+            name = assert_name((text or "").strip())
+        except PivpnError:
+            self._ask_name(chat_id, prefix=i18n.t("admin_invalid_name"))
             return
-        # remember name, ask for cap
+        if self.db.get_peer(name) is not None:
+            self._ask_name(chat_id, prefix=i18n.t("admin_name_taken", name=name))
+            return
         self._state[chat_id] = {"state": State.ADMIN_ADD_CAP, "name": name}
-        self.tg.send_message(chat_id, i18n.t("admin_prompt_cap"))
+        self.tg.send_message(
+            chat_id,
+            i18n.t("admin_prompt_cap"),
+            reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
+        )
 
     def _state_add_cap(self, chat_id: int, text: str) -> None:
-        st = self._state[chat_id]
-        name = st["name"]
-        try:
-            cap = int(text)
-            if cap < 0:
-                raise ValueError
-        except ValueError:
-            self.tg.send_message(chat_id, "عدد معتبر وارد کنید.")
+        name = (self._state.get(chat_id) or {}).get("name")
+        cap = timeutil.parse_int_fa(text)
+        if cap is None or cap < 0:
+            self.tg.send_message(
+                chat_id,
+                i18n.t("admin_invalid_number"),
+                reply_markup=self.tg.keyboard(
+                    [[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]
+                ),
+            )
             return
+        if not name:
+            self._state.pop(chat_id, None)
+            return
+        period = timeutil.current_period()
         try:
             if not self._dry_run:
                 self.pivpn.add(name)
@@ -71,33 +88,35 @@ class FlowsMixin:
             ip = self._new_peer_ip(name) if not self._dry_run else "10.164.29.99"
             self.db.upsert_peer(name, pubkey, ip, timeutil.now_ts())
             owner_id = self.db.get_owner_id_for_peer(name) or name
-            self.db.set_owner_cap(owner_id, timeutil.current_period(), cap)
-            self.tg.send_message(chat_id, i18n.t("admin_add_ok", name=name))
-            # A9: auto-issue invite link right after creation
-            try:
-                token = make_token()
-                self.db.create_ephemeral(token, name, self.cfg.ephemeral_ttl_hours)
-                link = build_link(self._bot_username, token)
-                self.tg.send_message(
-                    chat_id,
-                    i18n.t(
-                        "admin_link_ok", ttl=str(self.cfg.ephemeral_ttl_hours), url=link
-                    ),
-                )
-            except Exception:
-                log.exception("event=auto-link-error owner=%s", owner_id)
+            self.db.set_owner_cap(owner_id, period, cap)
         except PivpnError as e:
             self.tg.send_message(chat_id, i18n.t("admin_add_fail", err=str(e)))
+            return
         finally:
             self._state.pop(chat_id, None)
+        cap_label = (
+            i18n.t("admin_cap_unlimited")
+            if cap == 0
+            else f"{timeutil.to_fa_digits(str(cap))} گیگ"
+        )
+        nav_rows = [
+            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + owner_id[:50])],
+            [
+                self.tg.btn(i18n.t("admin_list_users"), _CB_ADMIN_LIST),
+                self.tg.btn(i18n.t("back"), _CB_ADMIN),
+            ],
+        ]
+        self.tg.send_message(
+            chat_id,
+            i18n.t("admin_add_ok", name=name, cap=cap_label),
+            reply_markup=self.tg.keyboard(nav_rows),
+        )
+        self._send_link_bundle(chat_id, owner_id, name, nav_rows)
 
     def _state_cap_value(self, chat_id: int, st: dict, text: str) -> None:
-        try:
-            cap = int(text)
-            if cap < 0:
-                raise ValueError
-        except ValueError:
-            self.tg.send_message(chat_id, "عدد معتبر وارد کنید.")
+        cap = timeutil.parse_int_fa(text)
+        if cap is None or cap < 0:
+            self.tg.send_message(chat_id, i18n.t("admin_invalid_number"))
             return
         self.db.set_owner_cap(st["peer"], timeutil.current_period(), cap)
         self.tg.send_message(
@@ -113,12 +132,9 @@ class FlowsMixin:
 
     def _state_pay_amount(self, chat_id: int, st: dict, text: str) -> None:
         # A3: single question — gb auto-derived from amount
-        try:
-            amt = int(text)
-            if amt <= 0:
-                raise ValueError
-        except ValueError:
-            self.tg.send_message(chat_id, "مبلغ به عدد صحیح تومان وارد شود.")
+        amt = timeutil.parse_int_fa(text)
+        if amt is None or amt <= 0:
+            self.tg.send_message(chat_id, i18n.t("admin_invalid_number"))
             return
         price = max(1, self.cfg.price_per_gb_toman)
         gb = math.ceil(amt / price)

@@ -71,3 +71,17 @@ def test_payments_sum():
     assert db.total_paid("alice", "2026-07") == 20000
     assert db.total_gb_paid("alice", "2026-07") == 3
     db.close()
+
+
+def test_claim_ephemeral_reports_reason():
+    db = _db()
+    db.upsert_peer("alice", "K", "10.1.1.2", 1)
+    assert db.claim_ephemeral("missing", 100, "A", False) == (None, "missing")
+    db.create_ephemeral("tok", "alice", 1)
+    assert db.claim_ephemeral("tok", 100, "A", False) == ("alice", "ok")
+    assert db.claim_ephemeral("tok", 101, "B", False) == (None, "used")
+    db.create_ephemeral("tok2", "alice", 1)
+    with db._tx() as c:
+        c.execute("UPDATE ephemeral_links SET expires_at=1 WHERE token=?", ("tok2",))
+    assert db.claim_ephemeral("tok2", 102, "C", False) == (None, "expired")
+    db.close()

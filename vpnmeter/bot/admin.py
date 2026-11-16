@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .. import i18n, timeutil
-from ..links import build_link, make_token
+from ..links import build_link, build_soroush_invite, make_token
 from ..pivpn import PivpnError
 from .callbacks import (
     _CB_ADMIN,
@@ -12,6 +12,7 @@ from .callbacks import (
     _CB_ADMIN_JOIN_NO,
     _CB_ADMIN_JOIN_OK,
     _CB_ADMIN_LINK_OWNER,
+    _CB_ADMIN_LINK_REVOKE,
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
     _CB_ADMIN_PAY_OWNER,
@@ -22,13 +23,95 @@ from .callbacks import (
 
 class AdminMixin:
     # ── ADMIN / FLOWS ─────────────────────────────────────────
-    def _begin_add_user(self, chat_id: int) -> None:
+    def _ask_name(self, chat_id: int, *, prefix: str = "") -> None:
         self._state[chat_id] = {"state": State.ADMIN_ADD_NAME}
+        text = i18n.t("admin_prompt_name")
+        if prefix:
+            text = f"{prefix}\n\n{text}"
         self.tg.send_message(
             chat_id,
-            i18n.t("admin_prompt_name"),
+            text,
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
+
+    def _begin_add_user(self, chat_id: int) -> None:
+        self._ask_name(chat_id)
+
+    # ── INVITE LINKS ──────────────────────────────────────────
+    def _ttl_label(self) -> str:
+        hours = self.cfg.ephemeral_ttl_hours
+        if hours >= 24 and hours % 24 == 0:
+            return i18n.t("admin_ttl_days", n=timeutil.to_fa_digits(str(hours // 24)))
+        return i18n.t("admin_ttl_hours", n=timeutil.to_fa_digits(str(hours)))
+
+    def _issue_link(self, chat_id: int, peer_name: str) -> str | None:
+        """Create a one-time token and return the platform-correct invite."""
+        username = self._soroush_username if chat_id < 0 else self._bot_username
+        if not username:
+            return None
+        token = make_token()
+        self.db.create_ephemeral(token, peer_name, self.cfg.ephemeral_ttl_hours)
+        if chat_id < 0:
+            return build_soroush_invite(username, token)
+        return build_link(username, token)
+
+    def _send_link_bundle(
+        self, chat_id: int, owner_id: str, peer_name: str, nav_rows: list
+    ) -> bool:
+        """Send the one-time link plus the customer-ready text."""
+        link = self._issue_link(chat_id, peer_name)
+        if link is None:
+            self.tg.send_message(
+                chat_id,
+                i18n.t("admin_link_unavailable"),
+                reply_markup=self.tg.keyboard(nav_rows),
+            )
+            return False
+        ttl = self._ttl_label()
+        rows = list(nav_rows) + [
+            [
+                self.tg.btn(
+                    i18n.t("admin_link_revoke_btn"),
+                    _CB_ADMIN_LINK_REVOKE + owner_id[:50],
+                )
+            ]
+        ]
+        self.tg.send_message(chat_id, i18n.t("admin_link_ok", ttl=ttl, url=link))
+        profiles = "، ".join(
+            (p.display_name or p.name) for p in self.db.list_peers_for_owner(owner_id)
+        )
+        self.tg.send_message(chat_id, i18n.t("admin_link_ready"))
+        self.tg.send_message(
+            chat_id,
+            i18n.t(
+                "admin_link_msg_text",
+                url=link,
+                owner=owner_id,
+                profiles=profiles,
+                price=timeutil.format_toman_fa(self.cfg.price_per_gb_toman),
+                ttl=ttl,
+            ),
+            reply_markup=self.tg.keyboard(rows),
+        )
+        return True
+
+    def _admin_link_revoke(self, chat_id: int, owner_id: str) -> None:
+        removed = self.db.revoke_ephemeral_for_owner(owner_id)
+        text = (
+            i18n.t("admin_link_revoked")
+            if removed
+            else i18n.t("admin_link_revoke_none")
+        )
+        nav_rows = [
+            [
+                self.tg.btn(
+                    i18n.t("admin_link_new_btn"), _CB_ADMIN_LINK_OWNER + owner_id[:50]
+                )
+            ],
+            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + owner_id[:50])],
+            [self.tg.btn(i18n.t("back"), _CB_ADMIN)],
+        ]
+        self.tg.send_message(chat_id, text, reply_markup=self.tg.keyboard(nav_rows))
 
     def _admin_ids_for(self, uid: int) -> list[int]:
         if uid < 0:
@@ -137,29 +220,13 @@ class AdminMixin:
     def _admin_link_issue(self, chat_id: int, owner_id: str) -> None:
         peer_name = self.db.representative_peer_for_owner(owner_id)
         if peer_name is None:
-            self.tg.send_message(chat_id, "کاربر یافت نشد.")
+            self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
-        token = make_token()
-        self.db.create_ephemeral(token, peer_name, self.cfg.ephemeral_ttl_hours)
-        link = build_link(self._bot_username, token)
-        kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN)]])
-        self.tg.send_message(
-            chat_id,
-            i18n.t("admin_link_ok", ttl=str(self.cfg.ephemeral_ttl_hours), url=link),
-            reply_markup=kb,
-        )
-        profiles = "".join(p.name for p in self.db.list_peers_for_owner(owner_id))
-        self.tg.send_message(
-            chat_id,
-            i18n.t(
-                "admin_link_msg_text",
-                url=link,
-                owner=owner_id,
-                profiles=profiles,
-                price=self.cfg.price_per_gb_toman,
-                ttl=str(self.cfg.ephemeral_ttl_hours),
-            ),
-        )
+        nav_rows = [
+            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + owner_id[:50])],
+            [self.tg.btn(i18n.t("back"), _CB_ADMIN)],
+        ]
+        self._send_link_bundle(chat_id, owner_id, peer_name, nav_rows)
 
     def _admin_cap_set(self, chat_id: int, owner_id: str) -> None:
         self._state[chat_id] = {"state": State.ADMIN_CAP_VALUE, "peer": owner_id}

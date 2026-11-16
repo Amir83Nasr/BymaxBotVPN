@@ -225,6 +225,31 @@ def to_fa_digits(s: str) -> str:
     return "".join(_FA_DIGITS[int(c)] if c.isdigit() else c for c in s)
 
 
+_ASCII_DIGITS = str.maketrans(
+    "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"
+)
+
+
+def parse_int_fa(text: str) -> int | None:
+    """Parse an admin-typed integer that may use Persian/Arabic digits.
+
+    Accepts thousands separators (٬, comma, space) and an optional sign.
+    Returns None when the text is not a whole number.
+    """
+    if not isinstance(text, str):
+        return None
+    s = text.strip().translate(_ASCII_DIGITS)
+    for junk in ("٬", ",", " ", "\u200c", "\u200e", "\u200f", "\u202f"):
+        s = s.replace(junk, "")
+    if s.startswith("+"):
+        s = s[1:]
+    sign = -1 if s.startswith("-") else 1
+    digits = s[1:] if sign < 0 else s
+    if not (digits.isascii() and digits.isdigit()):
+        return None
+    return sign * int(digits)
+
+
 def format_toman_fa(n: int) -> str:
     """Integer toman -> Persian digits grouped with the ٬ thousands separator."""
     grouped = f"{int(n):,}".replace(",", "٬")

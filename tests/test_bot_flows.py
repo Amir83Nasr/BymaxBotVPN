@@ -40,10 +40,12 @@ class _TG:
         self.messages: list[tuple[int, str]] = []
         self.documents: list[tuple[int, str]] = []
         self.last_markup: dict | None = None
+        self.markups: list[dict | None] = []
 
     def send_message(self, chat_id, text, **kw):
         self.messages.append((chat_id, text))
         self.last_markup = kw.get("reply_markup")
+        self.markups.append(self.last_markup)
         return {}
 
     def send_document(self, chat_id, data, filename, **kw):
@@ -287,3 +289,144 @@ def test_lifetime_due_counts_all_months():
     assert bot._lifetime_due("amir.nasr") == 10_000
     # oldest unpaid period returned
     assert bot._oldest_unpaid_period("amir.nasr") == prev2
+
+
+# ── ADMIN: CREATE USER ────────────────────────────────────────
+def _msg(chat_id: int, text: str, from_id: int | None = None) -> dict:
+    return {
+        "chat": {"id": chat_id},
+        "from": {"id": chat_id if from_id is None else from_id},
+        "text": text,
+    }
+
+
+def test_add_user_steps_have_cancel_and_accept_persian_digits():
+    from vpnmeter.bot.callbacks import State
+
+    bot = _bot()
+    bot._begin_add_user(1)
+    assert bot.tg.last_markup["inline_keyboard"][0][0]["callback_data"] == "back"
+
+    bot._handle_message(_msg(1, "new.user"))
+    assert bot._state[1]["state"] == State.ADMIN_ADD_CAP
+    assert bot.tg.last_markup["inline_keyboard"][0][0]["callback_data"] == "back"
+
+    bot._handle_message(_msg(1, "۵۰"))
+    assert bot.db.get_peer("new.user") is not None
+    _rx, _tx, cap = bot.db.get_owner_month_total("new.user", timeutil.current_period())
+    assert cap == 50
+    assert 1 not in bot._state
+
+
+def test_add_user_rejects_invalid_name_and_keeps_state():
+    from vpnmeter.bot.callbacks import State
+
+    bot = _bot()
+    bot._begin_add_user(1)
+    bot._handle_message(_msg(1, "bad name!"))
+    assert bot._state[1]["state"] == State.ADMIN_ADD_NAME
+    assert "مجاز نیست" in bot.tg.messages[-1][1]
+    assert bot.tg.last_markup["inline_keyboard"][0][0]["callback_data"] == "back"
+
+
+def test_add_user_rejects_duplicate_name_and_keeps_state():
+    from vpnmeter.bot.callbacks import State
+
+    bot = _bot()
+    bot._begin_add_user(1)
+    bot._handle_message(_msg(1, "amir.nasr-m1"))
+    assert bot._state[1]["state"] == State.ADMIN_ADD_NAME
+    assert "از قبل وجود دارد" in bot.tg.messages[-1][1]
+    # existing peer is untouched and no cap step was entered
+    assert bot._state[1] == {"state": State.ADMIN_ADD_NAME}
+
+
+def test_add_user_delivers_link_and_customer_ready_text():
+    bot = _bot()
+    bot._begin_add_user(1)
+    bot._handle_message(_msg(1, "new.user"))
+    bot._handle_message(_msg(1, "0"))
+
+    texts = [text for _, text in bot.tg.messages]
+    assert any("https://t.me/example_bot?start=" in t for t in texts)
+    assert any("لینک اختصاصی" in t for t in texts)
+    assert any("هر گیگ ۱۰٬۰۰۰ تومان" in t for t in texts)
+    assert any("نامحدود" in t for t in texts)  # cap 0 label
+    codes = [
+        b["callback_data"]
+        for markup in bot.tg.markups
+        if markup
+        for row in markup["inline_keyboard"]
+        for b in row
+    ]
+    assert "a_ow<new.user" in codes
+
+
+def test_admin_link_text_separates_multiple_profiles():
+    bot = _bot()
+    bot._admin_link_issue(1, "amir.nasr")
+    text = next(t for _, t in bot.tg.messages if "لینک اختصاصی" in t)
+    assert "amir.nasr-m1، amir.nasr-m2" in text
+
+
+def test_admin_link_uses_soroush_invite_for_soroush_chats():
+    bot = _bot()
+    bot._soroush_username = "bymax_soroush"
+    bot._send_link_bundle(-1, "amir.nasr", "amir.nasr-m1", [])
+    texts = [text for _, text in bot.tg.messages]
+    assert any("https://splus.ir/bymax_soroush" in t for t in texts)
+    assert all("t.me" not in t for t in texts)
+
+
+def test_admin_link_without_bot_username_warns_instead_of_dead_link():
+    bot = _bot()
+    bot._bot_username = ""
+    bot._send_link_bundle(1, "amir.nasr", "amir.nasr-m1", [])
+    assert "نام کاربری ربات" in bot.tg.messages[-1][1]
+
+
+def test_start_with_used_link_says_used_not_expired():
+    bot = _bot()
+    bot.db.create_ephemeral("tok", "amir.nasr-m1", 1)
+    bot._handle_start(500, {"id": 500, "first_name": "New"}, "tok")
+    bot._handle_start(501, {"id": 501, "first_name": "Second"}, "tok")
+    assert "قبلاً استفاده شده" in bot.tg.messages[-1][1]
+
+
+def test_admin_link_message_offers_revoke():
+    bot = _bot()
+    bot._admin_link_issue(1, "amir.nasr")
+    codes = [
+        b["callback_data"]
+        for row in bot.tg.last_markup["inline_keyboard"]
+        for b in row
+    ]
+    assert "a_lr<amir.nasr" in codes
+    assert "a_ow<amir.nasr" in codes
+
+
+def test_admin_revoke_invalidates_unused_links_and_offers_new_one():
+    bot = _bot()
+    bot.db.create_ephemeral("old-token", "amir.nasr-m1", 1)
+    bot._handle_callback(
+        {
+            "id": "cb1",
+            "data": "a_lr<amir.nasr",
+            "from": {"id": 1},
+            "message": {"chat": {"id": 1}},
+        }
+    )
+    assert bot.db.claim_ephemeral("old-token", 900, "X", False) == (None, "missing")
+    assert "لغو شد" in bot.tg.messages[-1][1]
+    codes = [
+        b["callback_data"]
+        for row in bot.tg.last_markup["inline_keyboard"]
+        for b in row
+    ]
+    assert "a_lp<amir.nasr" in codes
+
+
+def test_admin_revoke_without_active_link_says_so():
+    bot = _bot()
+    bot._admin_link_revoke(1, "amir.nasr")
+    assert "لینک فعالی" in bot.tg.messages[-1][1]
