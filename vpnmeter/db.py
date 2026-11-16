@@ -155,6 +155,7 @@ class DB:
             )
             self._migrate_owner_groupings()
             self._conn.execute("UPDATE peers SET owner_id=name")
+            self._cleanup_orphans()
             cur = self._conn.execute("PRAGMA user_version")
             v = cur.fetchone()[0]
             if v < SCHEMA_VERSION:
@@ -224,6 +225,29 @@ class DB:
                     "UPDATE users SET peer_name=? WHERE telegram_id=?",
                     (rep["name"], row["telegram_id"]),
                 )
+
+    def _cleanup_orphans(self) -> None:
+        """Remove broken/orphan rows that can cause runtime errors.
+
+        Drops user bindings and related rows that reference non-existent peers
+        (or empty bindings), e.g. after legacy owner-group collapse when no
+        representative peer exists.
+        """
+        self._conn.execute(
+            "DELETE FROM users WHERE peer_name='' OR peer_name NOT IN (SELECT name FROM peers)"
+        )
+        self._conn.execute(
+            "DELETE FROM ephemeral_links WHERE peer_name NOT IN (SELECT name FROM peers)"
+        )
+        self._conn.execute(
+            "DELETE FROM usage_points WHERE peer_name NOT IN (SELECT name FROM peers)"
+        )
+        self._conn.execute(
+            "DELETE FROM months WHERE peer_name NOT IN (SELECT name FROM peers)"
+        )
+        self._conn.execute(
+            "DELETE FROM payments WHERE peer_name NOT IN (SELECT name FROM peers)"
+        )
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
