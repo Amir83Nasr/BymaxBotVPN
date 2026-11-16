@@ -146,8 +146,22 @@ class UserMixin:
             )
             return
         peer_name = user.peer_name
+        peer = self.db.get_peer(peer_name)
+        account_name = (peer.display_name or peer.name) if peer else peer_name
         debt = self._debt_breakdown(peer_name)
-        lines = [i18n.t("billing_title"), *self._account_report(peer_name)]
+        if debt["due"] > 0:
+            due_line = i18n.t(
+                "billing_current_due", amount=timeutil.format_toman_fa(debt["due"])
+            )
+        else:
+            due_line = i18n.t("billing_settled")
+        lines = [
+            i18n.t("billing_account_name", name=account_name),
+            due_line,
+            "",
+            i18n.t("billing_title"),
+            *self._account_report(peer_name, include_due=False),
+        ]
         rows = []
         if debt["due"] > 0:
             rows.append([self.tg.btn(i18n.t("billing_pay_btn"), _CB_PAY_PREV)])

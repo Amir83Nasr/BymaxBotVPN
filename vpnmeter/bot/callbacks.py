@@ -19,6 +19,7 @@ _CB_ADMIN_CAP_OWNER = "a_cp<"
 _CB_ADMIN_LINK_OWNER = "a_lp<"
 _CB_ADMIN_LINK_REVOKE = "a_lr<"
 _CB_ADMIN_BLOCK_OWNER = "a_bp<"
+_CB_ADMIN_RENAME_OWNER = "a_rn<"
 _CB_ADMIN_OWNER = "a_ow<"
 _CB_JOIN_REQ = "join"
 _CB_ADMIN_JOINS = "a_joins"
@@ -35,5 +36,6 @@ class State:
     ADMIN_CAP_VALUE = "cap_val"
     ADMIN_JOIN_NAME = "join_name"
     ADMIN_JOIN_CAP = "join_cap"
+    ADMIN_RENAME = "rename"
     # multi-step memory:
     # state_value[chat_id] = {"state": ..., "peer": ..., "amount": ...}

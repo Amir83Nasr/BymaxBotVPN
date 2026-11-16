@@ -49,6 +49,9 @@ class FlowsMixin:
         if state == State.ADMIN_PAY_AMOUNT:
             self._state_pay_amount(chat_id, st, text)
             return True
+        if state == State.ADMIN_RENAME:
+            self._state_rename(chat_id, st, text)
+            return True
         return False
 
     def _state_add_name(self, chat_id: int, text: str) -> None:
@@ -270,3 +273,26 @@ class FlowsMixin:
             + f" ({timeutil.to_fa_digits(str(gb))} گیگ)",
         )
         self._state.pop(chat_id, None)
+
+    def _state_rename(self, chat_id: int, st: dict, text: str) -> None:
+        peer_name = st.get("peer")
+        new_name = (text or "").strip()
+        if not peer_name:
+            self._state.pop(chat_id, None)
+            return
+        if not new_name:
+            self.tg.send_message(
+                chat_id,
+                i18n.t("admin_rename_empty"),
+                reply_markup=self.tg.keyboard(
+                    [[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]
+                ),
+            )
+            return
+        self.db.set_peer_display_name(peer_name, new_name)
+        self._state.pop(chat_id, None)
+        self.tg.send_message(
+            chat_id,
+            i18n.t("admin_rename_ok", peer=peer_name, name=new_name),
+        )
+        self._admin_owner_detail(chat_id, peer_name)

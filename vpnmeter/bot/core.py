@@ -27,6 +27,7 @@ from .callbacks import (
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
     _CB_ADMIN_PAY_OWNER,
+    _CB_ADMIN_RENAME_OWNER,
     _CB_BACK,
     _CB_BILLING,
     _CB_CONNECT,
@@ -660,6 +661,10 @@ class CoreMixin:
         if data.startswith(_CB_ADMIN_BLOCK_OWNER) and is_admin:
             owner = data[len(_CB_ADMIN_BLOCK_OWNER) :]
             self._admin_block_toggle(chat_id, owner)
+            return
+        if data.startswith(_CB_ADMIN_RENAME_OWNER) and is_admin:
+            owner = data[len(_CB_ADMIN_RENAME_OWNER) :]
+            self._admin_rename_ask(chat_id, owner)
             return
         if data.startswith(_CB_ADMIN_JOIN_OK) and is_admin:
             try:

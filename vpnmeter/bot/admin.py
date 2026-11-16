@@ -16,6 +16,7 @@ from .callbacks import (
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
     _CB_ADMIN_PAY_OWNER,
+    _CB_ADMIN_RENAME_OWNER,
     _CB_BACK,
     State,
 )
@@ -240,6 +241,12 @@ class AdminMixin:
                         i18n.t("admin_op_block"), _CB_ADMIN_BLOCK_OWNER + peer_name[:50]
                     ),
                 ],
+                [
+                    self.tg.btn(
+                        i18n.t("admin_op_rename"),
+                        _CB_ADMIN_RENAME_OWNER + peer_name[:50],
+                    )
+                ],
                 [self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)],
             ]
         )
@@ -301,6 +308,19 @@ class AdminMixin:
             self._admin_owner_detail(chat_id, peer_name)
         except PivpnError as e:
             self.tg.send_message(chat_id, f"{e}")
+
+    def _admin_rename_ask(self, chat_id: int, peer_name: str) -> None:
+        peer = self.db.get_peer(peer_name)
+        if peer is None:
+            self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
+            return
+        self._state[chat_id] = {"state": State.ADMIN_RENAME, "peer": peer_name}
+        current = peer.display_name or peer.name
+        self.tg.send_message(
+            chat_id,
+            i18n.t("admin_prompt_rename", peer=peer_name, current=current),
+            reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
+        )
 
     def _admin_joins_list(self, chat_id: int) -> None:
         pending = self.db.list_pending_joins()

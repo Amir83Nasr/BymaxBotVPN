@@ -127,6 +127,7 @@ def test_billing_report_shows_month_due_and_rate():
     bot._show_billing(100, bot.db.get_user(100))
     text = bot.tg.messages[-1][1]
     assert "📊 مصرف و حساب" in text
+    assert "👤 نام حساب:" in text
     assert "📅 ماه:" in text
     assert "📈 مصرف ماه" in text
     assert "💰 هزینه ماه" in text
@@ -134,7 +135,13 @@ def test_billing_report_shows_month_due_and_rate():
     assert "نرخ فعلی" in text and "هر گیگابایت" in text
     assert "هزینه کل" not in text
     assert "پرداخت‌ها" not in text
-    assert text.index("هزینه ماه") < text.index("بدهی فعلی") < text.index("نرخ فعلی")
+    assert (
+        text.index("نام حساب")
+        < text.index("بدهی فعلی")
+        < text.index("📊 مصرف و حساب")
+        < text.index("هزینه ماه")
+        < text.index("نرخ فعلی")
+    )
 
 
 def test_payment_confirmation_shows_new_balance():
@@ -243,7 +250,7 @@ def test_admin_menu_has_three_buttons():
     ]
 
 
-def test_admin_detail_has_four_operations():
+def test_admin_detail_has_five_operations():
     bot = _bot()
     bot._admin_owner_detail(1, "amir.nasr")
     rows = bot.tg.last_markup["inline_keyboard"]
@@ -251,7 +258,7 @@ def test_admin_detail_has_four_operations():
     assert codes[:4] == [
         "a_lp<amir.nasr", "a_cp<amir.nasr", "a_pp<amir.nasr", "a_bp<amir.nasr"
     ]
-    assert codes[4:] == ["a_list"]
+    assert codes[4:] == ["a_rn<amir.nasr", "a_list"]
 
 
 def test_admin_list_is_flat_and_debt_sorted():
@@ -432,3 +439,32 @@ def test_admin_revoke_without_active_link_says_so():
     bot = _bot()
     bot._admin_link_revoke(1, "amir.nasr")
     assert "لینک فعالی" in bot.tg.messages[-1][1]
+
+
+def test_admin_can_rename_peer_display_name():
+    from vpnmeter.bot.callbacks import State, _CB_ADMIN_RENAME_OWNER
+
+    bot = _bot()
+    bot._handle_callback(
+        {
+            "id": "cb-rn",
+            "data": _CB_ADMIN_RENAME_OWNER + "amir.nasr",
+            "from": {"id": 1},
+            "message": {"chat": {"id": 1}},
+        }
+    )
+    assert bot._state[1]["state"] == State.ADMIN_RENAME
+    bot._handle_message(_msg(1, "نام جدید"))
+    assert bot.db.get_peer("amir.nasr").display_name == "نام جدید"
+    assert 1 not in bot._state
+    texts = [text for _, text in bot.tg.messages]
+    assert any("به‌روزرسانی شد" in t for t in texts)
+
+
+def test_billing_shows_updated_account_name():
+    bot = _bot()
+    bot.db.set_peer_display_name("amir.nasr", "کاربر تست")
+    bot._show_billing(100, bot.db.get_user(100))
+    text = bot.tg.messages[-1][1]
+    assert "نام حساب: کاربر تست" in text
+    assert text.index("نام حساب") < text.index("📊 مصرف و حساب")

@@ -104,6 +104,7 @@ STR = {
     "config_missing": "⚠️ فایل کانفیگ یافت نشد.\n\nلطفاً با مدیر تماس بگیرید.",
     # ── BILLING (مصرف و حساب) ──────────────────────────────────
     "billing_title": "📊 مصرف و حساب",
+    "billing_account_name": "👤 نام حساب: {name}",
     "billing_month": "📅 ماه: {period}",
     "billing_month_usage": "📈 مصرف ماه: {gb} گیگابایت",
     "billing_month_cost": "💰 هزینه ماه: {amount} تومان",
@@ -182,6 +183,14 @@ STR = {
     "admin_op_cap": "📈 سقف",
     "admin_op_pay": "💰 پرداخت",
     "admin_op_block": "🚫 مسدود",
+    "admin_op_rename": "✏️ نام کاربری",
+    "admin_prompt_rename": (
+        "✏️ تغییر نام کاربری\n\n"
+        "نام کاربری جدید برای «{peer}» را بفرستید.\n\n"
+        "نام فعلی: {current}"
+    ),
+    "admin_rename_ok": "✅ نام کاربری به‌روزرسانی شد\n\n👤 {peer}\n✏️ نام جدید: {name}",
+    "admin_rename_empty": "⚠️ نام کاربری نمی‌تواند خالی باشد.\n\nنام دیگری بفرستید:",
     "admin_link_msg_text": (
         "این لینک اختصاصی مدیریت VPN شماست:\n"
         "{url}\n\n"
