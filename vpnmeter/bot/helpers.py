@@ -8,7 +8,7 @@ import secrets
 import string
 import time
 
-from .. import timeutil
+from .. import i18n, timeutil
 from ..pivpn import PivpnError
 
 log = logging.getLogger(__name__)
@@ -16,13 +16,7 @@ log = logging.getLogger(__name__)
 
 class HelpersMixin:
     # ── JOIN (self-service entry) ─────────────────────────────
-    def _admin_ids_for(self, uid: int):
-        if uid < 0:
-            return list(self.cfg.soroush_admin_ids)
-        return list(self.cfg.admin_ids)
-
     def _join_begin(self, chat_id: int, from_user: dict) -> None:
-        from .. import i18n as _i18n
         from ..pivpn import assert_name
 
         from_id = from_user.get("id", 0)
@@ -31,7 +25,7 @@ class HelpersMixin:
             return
         pending = self.db.get_join_request(from_id)
         if pending and pending["status"] == "pending":
-            self.tg.send_message(chat_id, _i18n.t("join_pending"))
+            self.tg.send_message(chat_id, i18n.t("join_pending"))
             return
         # auto request: no manual name entry, peer name derived from sender id
         display = (
@@ -49,14 +43,14 @@ class HelpersMixin:
         try:
             want = assert_name(want)
         except Exception:
-            self.tg.send_message(chat_id, _i18n.t("join_busy"))
+            self.tg.send_message(chat_id, i18n.t("join_busy"))
             return
         try:
             self.db.upsert_join_request(from_id, display, want)
         except Exception:
-            self.tg.send_message(chat_id, _i18n.t("join_busy"))
+            self.tg.send_message(chat_id, i18n.t("join_busy"))
             return
-        self.tg.send_message(chat_id, _i18n.t("join_received"))
+        self.tg.send_message(chat_id, i18n.t("join_received"))
         self._notify_admins_join(from_id, want, display)
 
     # ── HELPERS ───────────────────────────────────────────────
@@ -67,14 +61,78 @@ class HelpersMixin:
         paid = self.db.total_paid_owner(owner_id, period)
         return max(0, gross - paid)
 
+    def _debt_breakdown(self, owner_id: str) -> dict:
+        """One source of truth: monthly / carried-over cost, payments, due."""
+        rx, tx = self.db.owner_lifetime_usage(owner_id)
+        gb = (rx + tx + 1024**3 - 1) // (1024**3)
+        price = max(1, self.cfg.price_per_gb_toman)
+        gross = gb * price
+        cur_rx, cur_tx, _cap = self.db.get_owner_month_total(
+            owner_id, timeutil.current_period()
+        )
+        month_gb = (cur_rx + cur_tx + 1024**3 - 1) // (1024**3)
+        month_gross = month_gb * price
+        paid = self.db.total_paid_owner_all(owner_id)
+        payments = self.db.list_owner_payments(owner_id)
+        return {
+            "due": max(0, gross - paid),
+            "gb": gb,
+            "price": price,
+            "gross": gross,
+            "month_gb": month_gb,
+            "month_gross": month_gross,
+            "previous_gross": max(0, gross - month_gross),
+            "paid": paid,
+            "last": payments[0] if payments else None,
+        }
+
+    def _account_report(self, owner_id: str) -> list[str]:
+        """Shared account/invoice report: month → monthly cost → total → due."""
+        debt = self._debt_breakdown(owner_id)
+        lines = [
+            i18n.t(
+                "billing_month", period=timeutil.period_label_fa(timeutil.current_period())
+            ),
+            i18n.t(
+                "billing_month_usage", gb=timeutil.to_fa_digits(str(debt["month_gb"]))
+            ),
+            i18n.t(
+                "billing_month_cost",
+                amount=timeutil.format_toman_fa(debt["month_gross"]),
+            ),
+            i18n.t("billing_separator"),
+            i18n.t("billing_total", amount=timeutil.format_toman_fa(debt["gross"])),
+            i18n.t(
+                "billing_total_parts",
+                month=timeutil.format_toman_fa(debt["month_gross"]),
+                prev=timeutil.format_toman_fa(debt["previous_gross"]),
+            ),
+            i18n.t("billing_paid", amount=timeutil.format_toman_fa(debt["paid"])),
+        ]
+        if debt["due"] > 0:
+            lines.append(
+                i18n.t(
+                    "billing_current_due",
+                    amount=timeutil.format_toman_fa(debt["due"]),
+                )
+            )
+        else:
+            lines.append(i18n.t("billing_settled"))
+        if debt["last"]:
+            lines.append(i18n.t("home_last_payment"))
+            lines.append(
+                i18n.t(
+                    "home_last_payment_row",
+                    date=timeutil.day_label_fa(debt["last"]["recorded_at"]),
+                    amount=timeutil.format_toman_fa(debt["last"]["amount_toman"]),
+                )
+            )
+        lines.append(i18n.t("debt_note"))
+        return lines
+
     def _lifetime_due(self, owner_id: str, *, include_current: bool = True) -> int:
         """All-time unpaid amount. One ceil() over lifetime bytes (no per-month rounding)."""
-        before = None if include_current else timeutil.current_period()
-        rx, tx = self.db.owner_lifetime_usage(owner_id, before)
-        gb = (rx + tx + 1024**3 - 1) // (1024**3)
-        gross = gb * self.cfg.price_per_gb_toman
-        paid = self.db.total_paid_owner_all(owner_id)
-        return max(0, gross - paid)
+        return self._debt_breakdown(owner_id)["due"]
 
     def _oldest_unpaid_period(self, owner_id: str) -> str | None:
         if self._lifetime_due(owner_id) <= 0:

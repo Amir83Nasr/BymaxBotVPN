@@ -38,15 +38,20 @@ def _cfg(db_path: str) -> Config:
 class _TG:
     def __init__(self) -> None:
         self.messages: list[tuple[int, str]] = []
+        self.documents: list[tuple[int, str]] = []
+        self.last_markup: dict | None = None
 
     def send_message(self, chat_id, text, **kw):
         self.messages.append((chat_id, text))
+        self.last_markup = kw.get("reply_markup")
         return {}
 
-    def send_document(self, *a, **k):
+    def send_document(self, chat_id, data, filename, **kw):
+        self.documents.append((chat_id, filename))
         return {}
 
     def send_photo(self, *a, **k):
+        self.last_markup = k.get("reply_markup")
         return {}
 
     def answer_callback(self, *a, **k):
@@ -81,24 +86,108 @@ def _bot():
     return bot
 
 
-def test_cross_owner_profile_is_blocked():
+def test_user_menu_has_two_buttons():
     bot = _bot()
-    bot._show_profile_menu(100, bot.db.get_user(100), "other-m1")
+    bot._show_menu(100, {"id": 100})
+    rows = bot.tg.last_markup["inline_keyboard"]
+    assert [b["callback_data"] for row in rows for b in row] == ["cnx", "bill"]
+
+
+def test_cross_owner_config_is_blocked():
+    bot = _bot()
+    bot._send_profile_config(100, bot.db.get_user(100), "other-m1")
     assert "وصل نیست" in bot.tg.messages[-1][1]
+    assert bot.tg.documents == []
 
 
-def test_self_confirm_payment_zeroes_prev_month():
+def test_self_confirm_payment_zeroes_debt_in_one_step():
     bot = _bot()
     user = bot.db.get_user(100)
     prev = timeutil.previous_period(timeutil.current_period())
     bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
-    bot._pay_confirm(100, user, step=1)
-    assert "آیا" in bot.tg.messages[-1][1]
-    bot._pay_confirm(100, user, step=2)
-    assert "نهایی" in bot.tg.messages[-1][1]
-    bot._pay_confirm(100, user, step=3)
+    bot._pay_confirm(100, user)
     assert bot.db.total_paid_owner("amir.nasr", prev) == 10_000
     assert bot._peer_due("amir.nasr", prev) == 0
+
+
+def test_debt_display_shows_calculation_and_update_note():
+    bot = _bot()
+    prev = timeutil.previous_period(timeutil.current_period())
+    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
+    bot._send_home(100, bot.db.get_user(100))
+    text = bot.tg.messages[-1][1]
+    assert "بدهی کل" in text
+    assert "محاسبه" in text
+    assert "بدهی با مصرف" in text
+    assert "آخرین پرداخت" not in text
+
+
+def test_billing_report_splits_month_and_carried_over():
+    bot = _bot()
+    prev = timeutil.previous_period(timeutil.current_period())
+    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr-m1", timeutil.current_period(), 1024**3, 0)
+    bot._show_billing(100, bot.db.get_user(100))
+    lines = bot.tg.messages[-1][1].splitlines()
+    assert "ماه:" in lines[1]
+    assert "مصرف ماه" in lines[2]
+    assert "هزینه ماه" in lines[3]
+    assert set(lines[4]) == {"─"}
+    assert "هزینه کل" in lines[5]
+    assert "این ماه" in lines[6] and "مانده از قبل" in lines[6]
+    assert "بدهی فعلی" in "\n".join(lines)
+
+
+def test_payment_confirmation_shows_new_balance():
+    bot = _bot()
+    user = bot.db.get_user(100)
+    prev = timeutil.previous_period(timeutil.current_period())
+    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
+    bot._pay_confirm(100, user)
+    text = bot.tg.messages[-1][1]
+    assert "بدهی فعلی: ۰ تومان" in text
+    keys = [b["callback_data"] for r in bot.tg.last_markup["inline_keyboard"] for b in r]
+    assert keys == ["cnx", "bill"]
+
+
+def test_join_request_is_auto_from_user_id():
+    bot = _bot()
+    bot._handle_callback(
+        {
+            "id": "cb1",
+            "data": "join",
+            "from": {"id": 999, "first_name": "جدید"},
+            "message": {"chat": {"id": 999}},
+        }
+    )
+    pending = bot.db.get_join_request(999)
+    assert pending is not None
+    assert pending["want_name"] == "t999"
+    assert pending["status"] == "pending"
+
+
+def test_join_empty_copy_has_no_typo():
+    from vpnmeter import i18n
+
+    text = i18n.t("join_admin_empty")
+    assert "بازی" not in text
+    assert "جدید" in text
+
+
+def test_buttons_use_emoji_and_compact_labels():
+    bot = _bot()
+    bot._show_menu(100, {"id": 100})
+    labels = [b["text"] for row in bot.tg.last_markup["inline_keyboard"] for b in row]
+    assert labels[0].startswith("⚙️") and labels[1].startswith("📊")
+    assert all(len(label) <= 20 for label in labels)
+
+
+def test_admin_payment_notifies_user_with_new_balance():
+    bot = _bot()
+    bot._state_pay_amount(
+        1, {"state": "pay_amt", "peer": "amir.nasr", "admin_id": 1}, "10000"
+    )
+    assert any("بدهی فعلی" in text for _, text in bot.tg.messages)
 
 
 def test_monthly_notice_sends_on_day1_once_per_period(monkeypatch):
@@ -114,6 +203,11 @@ def test_monthly_notice_sends_on_day1_once_per_period(monkeypatch):
     bot._maybe_send_monthly_notices()
     sent = len(bot.tg.messages)
     assert sent > 0
+    notice = bot.tg.messages[-1][1]
+    assert "هزینه ماه" in notice
+    assert "هزینه کل" in notice
+    assert "────" in notice
+    assert "کل حساب" not in notice
     bot._maybe_send_monthly_notices()
     assert len(bot.tg.messages) == sent  # no duplicate
 
@@ -138,16 +232,35 @@ def test_monthly_notice_catches_up_when_day1_missed(monkeypatch):
     assert len(bot.tg.messages) == sent  # flag set, no repeat
 
 
-def test_admin_list_paginates_and_searches():
+def test_admin_menu_has_three_buttons():
+    bot = _bot()
+    bot._send_admin_menu(1)
+    rows = bot.tg.last_markup["inline_keyboard"]
+    assert [b["callback_data"] for row in rows for b in row] == [
+        "a_joins", "a_list", "a_add"
+    ]
+
+
+def test_admin_detail_has_four_operations():
+    bot = _bot()
+    bot._admin_owner_detail(1, "amir.nasr")
+    rows = bot.tg.last_markup["inline_keyboard"]
+    codes = [b["callback_data"] for row in rows for b in row]
+    assert codes[:4] == [
+        "a_lp<amir.nasr", "a_cp<amir.nasr", "a_pp<amir.nasr", "a_bp<amir.nasr"
+    ]
+    assert codes[4:] == ["a_list"]
+
+
+def test_admin_list_is_flat_and_debt_sorted():
     bot = _bot()
     for i in range(12):
         bot.db.upsert_peer(f"u{i:02d}", f"K{i}", f"10.0.0.{i}", 1)
-    bot._admin_list(1, 0, "")
-    assert "بعدی" in str(bot.tg.messages[-1][1]) or True  # nav in keyboard
-    bot._admin_list(1, 0, "amir")
-    assert "amir" in bot.tg.messages[-1][1]
-    bot._admin_list(1, 0, "no-such-user-xyz")
-    assert "یافت نشد" in bot.tg.messages[-1][1]
+    bot._admin_list(1)
+    rows = bot.tg.last_markup["inline_keyboard"]
+    assert any("amir" in b["text"] for row in rows for b in row)
+    assert all(b["callback_data"].startswith("a_ow<") or b["callback_data"] == "adm"
+               for row in rows for b in row)  # no search / pagination controls
 
 
 def test_admin_pay_single_shot_autogb():
@@ -159,16 +272,6 @@ def test_admin_pay_single_shot_autogb():
     assert bot.db.total_paid_owner_all("amir.nasr") == 25000
     pays = bot.db.list_owner_payments("amir.nasr")
     assert pays[0]["gb_paid"] == 3  # ceil(25000/10000)
-
-
-def test_broadcast_preview_then_send():
-    bot = _bot()
-    bot._state_broadcast(1, "hello all")
-    assert "پیش‌نمایش" in bot.tg.messages[-1][1]
-    from vpnmeter.bot.callbacks import State
-    assert bot._state[1]["state"] == State.ADMIN_BROADCAST_CONFIRM
-    bot._admin_broadcast_send(1)
-    assert "ارسال شد" in bot.tg.messages[-1][1]
 
 
 def test_lifetime_due_counts_all_months():

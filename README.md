@@ -14,21 +14,20 @@ Persian-language UI using `getUpdates` long-polling.
 - **Metering**: samples `wg show all dump` every minute, converts cumulative
   counters into per-month deltas (handles counter resets), stores in SQLite.
 - **Billing**: 10,000 Toman per GiB (configurable), monthly cycle on day 1
-  (configurable). Users see live invoice (`/invoice`).
+  (configurable). The account view splits month → monthly usage → monthly cost,
+  then a separator, then total cost (this month + carried over), payments and
+  current debt with the last payment. The same report is sent in the monthly
+  notice; it updates as soon as usage or payments change.
 - **Pay-before-continue** (optional): users with unpaid lifetime dues can be
   auto-blocked until a payment is recorded.
-- **Admin panel** (Persian): add user, set cap, record payment, list users,
-  usage report, broadcast, block/unblock, sync with pivpn.
+- **Admin panel** (Persian): review join requests, list users, add user; per
+  user: record payment, set cap, block/unblock, issue invite link.
+- **Self-service join**: an unbound user taps one button; the bot derives a peer
+  name from their id and an admin approves or rejects it.
+- **User panel**: two buttons — config file + QR, and account (usage, debt,
+  one-tap payment confirmation). Support handle is shown in the home summary.
 - **Ephemeral access links**: admin generates a single-use `https://t.me/<bot>?start=<token>`;
   the user opens it once to bind their Telegram account to their peer.
-- **User panel**: live status (used / cap / remaining / due), download config
-  file, QR code, usage history, monthly invoice.
-- **Per-profile reports**: users with multiple WireGuard profiles see usage and
-  billing per profile, or as an owner-level total.
-- **Config renaming**: users can assign a friendly label to each profile.
-- **Monthly billing notice**: users receive lifetime dues and can confirm
-  payment with a two-step confirmation.
-- **Payments history**: users see recorded payments in the invoice view.
 - **Bounded DB**: usage audit points older than 7 days are pruned weekly.
 - **Lifetime billing**: dues include all usage since the first month, with
   all recorded payments subtracted.
@@ -44,9 +43,9 @@ vpnmeter/         # all source (one package; runtime deps: requests + segno)
   tg.py           # thin Telegram Bot API client (getUpdates)
   bot/            # Telegram UI: Bot facade + one mixin per area
     core.py       # polling loop, metering thread, dispatch
-    users.py      # status, config, QR, history, invoice
-    profiles.py   # per-profile views
-    payments.py   # self-confirm payment
+    users.py      # home summary, config picker, account view
+    profiles.py   # config + QR delivery with ownership guard
+    payments.py   # one-tap self-confirm payment
     admin.py      # users, caps, payments, blocks, configs, links
     flows.py      # text-input state machine
     helpers.py    # billing math, peer sync, offset persistence

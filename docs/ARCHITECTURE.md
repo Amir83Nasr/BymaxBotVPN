@@ -17,10 +17,10 @@ Single-process Python bot. One Telegram polling loop + one metering thread. SQLi
 | --- | --- |
 | `vpnmeter/bot/__init__.py` | `Bot` facade, composes mixins |
 | `vpnmeter/bot/core.py` | lifecycle, poll, dispatch, menus |
-| `vpnmeter/bot/users.py` | status, config, QR, history, invoice |
-| `vpnmeter/bot/profiles.py` | per-profile views (multi-device owners) |
-| `vpnmeter/bot/payments.py` | two-step self-confirm payment |
-| `vpnmeter/bot/admin.py` | users, caps, payments, blocks, links |
+| `vpnmeter/bot/users.py` | home summary, config picker, account view |
+| `vpnmeter/bot/profiles.py` | config + QR delivery, ownership guard |
+| `vpnmeter/bot/payments.py` | one-tap self-confirm payment |
+| `vpnmeter/bot/admin.py` | join approval, user list/detail, caps, payments, blocks, links |
 | `vpnmeter/bot/flows.py` | text-input state machine (`State`) |
 | `vpnmeter/bot/helpers.py` | billing math, peer sync, offset IO |
 | `vpnmeter/bot/callbacks.py` | callback prefixes (64-byte limit), `State` |
@@ -38,16 +38,17 @@ No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All m
 
 ## Data flow
 
-1. Telegram update → `CoreMixin._dispatch` → message (`/start`, …) or callback → mixin handler.
+1. Telegram update → `CoreMixin._dispatch` → `/start` (or callback) → mixin handler. User menu has two actions: config and account; support handle is shown in the home summary.
 2. Meter tick → `Pivpn.wg_show()` (`wg show all dump`) → join live counters to `peers` by `public_key` → `_safe_delta` per peer → `record_usage_point` + `add_month_delta(period)`.
 3. `_maybe_rollover`: any `months` row with `period < current` and `finalized=0` gets `finalize_period`.
 4. Enforcement (`maybe_block_over_cap`, only if `ENFORCE_PAY_BEFORE_USE=1`): per owner, block on cap breach, else block on lifetime unpaid. Block = `pivpn -off` + `set_peer_blocked(reason)`. Unblock only clears `unpaid`/`cap` reasons, never `admin`.
-5. Billing notice: on day 1 of the Jalali month (Tehran), once per period (`billing_notice_<period>` meta key). If day 1 was missed (bot down), the first run after it catches up and sends. Users with lifetime usage and `lifetime_due > 0` get one message + pay-confirm button.
+5. Billing notice: on day 1 of the Jalali month (Tehran), once per period (`billing_notice_<period>` meta key). If day 1 was missed (bot down), the first run after it catches up and sends. Users with lifetime usage and `lifetime_due > 0` get one message: month, monthly usage, monthly cost, separator, total (this month + carried over), payments, current debt + pay-confirm button.
 
 ## SQLite schema (`vpnmeter/db.py`)
 
 - `peers(name, owner_id, public_key, allowed_ip, created_at, disabled, display_name, blocked_reason)` — synced from `pivpn -l` via `_reload_peers()`; `owner_id` derived by `owners.owner_id_for_peer`.
-- `users(telegram_id, peer_name=owner_id, display_name, bound_at, is_admin)` — one Telegram account binds to one owner via ephemeral token (`bind_ephemeral_user` is atomic: consume + bind in one tx).
+- `users(telegram_id, peer_name=owner_id, display_name, bound_at, is_admin)` — one account binds to one owner via ephemeral token or join approval.
+- `join_requests(telegram_id, display_name, want_name, status, requested_at)` — self-service request; name derived from sender id, admin approves/rejects.
 - `usage_points(peer_name, ts, rx_bytes, tx_bytes)` — raw cumulative samples, audit only. Pruned weekly, keeps 7 days + latest per peer (`prune_usage_points` rebuilds table).
 - `months(peer_name, period, rx_bytes, tx_bytes, cap_gb, finalized)` — metered deltas, the billing truth.
 - `payments(peer_name, period, amount_toman, gb_paid, note, recorded_by, recorded_at)` — admin or self-confirm records; owner totals joined via `peers.owner_id`.
@@ -56,17 +57,17 @@ No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All m
 
 ## Billing rule
 
-One `ceil()` over lifetime bytes, no per-month rounding (`helpers._lifetime_due`):
+One `ceil()` over lifetime bytes, no per-month rounding (`helpers._debt_breakdown`, which `_lifetime_due` delegates to):
 
 ```text
 due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid_owner_all
 ```
 
-`meter.billing_due_toman` is the per-row variant (gross only, payments subtracted at call site). Self-confirm (`payments._pay_confirm`) records one balancing payment of `due` against the oldest unpaid period, then `_unblock_if_settled`.
+`helpers._account_report` turns the breakdown into one shared report used by the account view and the monthly notice: month, monthly usage, monthly cost, a separator, total cost = month cost + carried-over cost, payments, then current debt and last payment. Home and admin detail use the same breakdown. Self-confirm (`payments._pay_confirm`) records one balancing payment of `due` against the oldest unpaid period, then `_unblock_if_settled`; the reply shows the new balance. Admin-recorded payments notify the user with the updated balance. `meter.billing_due_toman` is the per-row variant (gross only, payments subtracted at call site).
 
 ## Owner grouping (`owners.py`)
 
-`a.ayyouman-m1`, `a.ayyouman-m2` → one `owner_id` (`a.ayyouman`). Device suffix stripped by `_DEVICE_SUFFIX_RE`, separators normalized to `.`. Status/invoice/caps/payments aggregate at owner level; profiles view drills into single peers. `representative_peer_for_owner` anchors owner-level payments to the first peer row.
+`a.ayyouman-m1`, `a.ayyouman-m2` → one `owner_id` (`a.ayyouman`). Device suffix stripped by `_DEVICE_SUFFIX_RE`, separators normalized to `.`. Status/account/caps/payments aggregate at owner level; the config picker drills into a single peer when an owner has several. `representative_peer_for_owner` anchors owner-level payments to the first peer row.
 
 ## PiVPN wrapper (`pivpn.py`)
 
@@ -81,8 +82,8 @@ due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid_ow
 
 - `getUpdates` long-poll through `PROXY_URL` (gluetun). One runtime dep (`requests`; `segno` only for QR).
 - Callback data capped at 64 bytes (`tg.btn` enforces). Owner names ride as suffixes (`a_ow<<owner>`); pick lists capped at 50 rows.
-- Text-input flows (`flows.py`) are per-chat `self._state[chat_id]`; non-admin input in an admin state clears state and falls through.
-- Config delivery: `.conf` as document per owned peer + QR follow-up (`segno`, `send_photo`). Unbound users see `welcome_unbound` until they open a valid `?start=` token.
+- Text-input flows (`flows.py`) are per-chat `self._state[chat_id]`; non-admin input in an admin state clears state and falls through. There are no user text-input states (join is one tap, payment is one tap).
+- Config delivery: `.conf` as document for the chosen owned peer + QR follow-up (`segno`, `send_photo`) carrying the menu keyboard. Unbound users tap «درخواست عضویت» and wait for admin approval.
 
 ## Soroush Plus (second platform)
 
