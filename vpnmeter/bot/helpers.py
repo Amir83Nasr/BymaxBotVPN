@@ -34,11 +34,11 @@ class HelpersMixin:
             + (from_user.get("last_name") or "")
         ).strip() or from_user.get("username") or None
         base = f"{'s' if from_id < 0 else 't'}{abs(from_id)}"
-        want = base
+        want = base[:32]
         i = 2
         while self.db.get_peer(want) is not None and i < 100:
             suffix = f"-{i}"
-            want = base[: 15 - len(suffix)] + suffix
+            want = base[: 32 - len(suffix)] + suffix
             i += 1
         try:
             want = assert_name(want)
@@ -87,7 +87,7 @@ class HelpersMixin:
         }
 
     def _account_report(self, owner_id: str) -> list[str]:
-        """Shared account/invoice report: month → monthly cost → total → due."""
+        """Shared account report: current month, due, and current rate."""
         debt = self._debt_breakdown(owner_id)
         lines = [
             i18n.t(
@@ -100,14 +100,7 @@ class HelpersMixin:
                 "billing_month_cost",
                 amount=timeutil.format_toman_fa(debt["month_gross"]),
             ),
-            i18n.t("billing_separator"),
-            i18n.t("billing_total", amount=timeutil.format_toman_fa(debt["gross"])),
-            i18n.t(
-                "billing_total_parts",
-                month=timeutil.format_toman_fa(debt["month_gross"]),
-                prev=timeutil.format_toman_fa(debt["previous_gross"]),
-            ),
-            i18n.t("billing_paid", amount=timeutil.format_toman_fa(debt["paid"])),
+            "",
         ]
         if debt["due"] > 0:
             lines.append(
@@ -118,16 +111,10 @@ class HelpersMixin:
             )
         else:
             lines.append(i18n.t("billing_settled"))
-        if debt["last"]:
-            lines.append(i18n.t("home_last_payment"))
-            lines.append(
-                i18n.t(
-                    "home_last_payment_row",
-                    date=timeutil.day_label_fa(debt["last"]["recorded_at"]),
-                    amount=timeutil.format_toman_fa(debt["last"]["amount_toman"]),
-                )
-            )
-        lines.append(i18n.t("debt_note"))
+        lines.append("")
+        lines.append(
+            i18n.t("billing_rate_note", price=timeutil.format_toman_fa(debt["price"]))
+        )
         return lines
 
     def _lifetime_due(self, owner_id: str, *, include_current: bool = True) -> int:
@@ -223,8 +210,8 @@ class HelpersMixin:
 
     @staticmethod
     def _gen_profile_name(owner_id: str) -> str:
-        """owner base (<=9 chars) + '-' + 4 random chars => < 15 chars, valid pivpn name."""
-        base = re.sub(r"[^A-Za-z0-9]", "", owner_id)[:9] or "cfg"
+        """owner base + '-' + 4 random chars, kept within 32-char name limit."""
+        base = re.sub(r"[^A-Za-z0-9]", "", owner_id)[:20] or "cfg"
         suffix = "".join(
             secrets.choice(string.ascii_lowercase + string.digits) for _ in range(4)
         )

@@ -119,13 +119,18 @@ class FlowsMixin:
             self.tg.send_message(chat_id, i18n.t("admin_invalid_number"))
             return
         self.db.set_owner_cap(st["peer"], timeutil.current_period(), cap)
+        cap_label = (
+            i18n.t("admin_cap_unlimited")
+            if cap == 0
+            else timeutil.to_fa_digits(str(cap))
+        )
         self.tg.send_message(
             chat_id,
             i18n.t(
                 "admin_cap_ok",
                 peer=st["peer"],
                 period=timeutil.period_label_fa(timeutil.current_period()),
-                cap=str(cap),
+                cap=cap_label,
             ),
         )
         self._state.pop(chat_id, None)

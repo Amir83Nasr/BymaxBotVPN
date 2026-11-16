@@ -37,7 +37,14 @@ from .callbacks import (
 
 log = logging.getLogger(__name__)
 
-_BOT_COMMANDS = [{"command": "start", "description": "منوی اصلی"}]
+_BOT_COMMANDS = [
+    {"command": "start", "description": "شروع / منوی اصلی"},
+    {"command": "menu", "description": "منوی اصلی"},
+    {"command": "config", "description": "دریافت کانفیگ"},
+    {"command": "account", "description": "حساب و صورتحساب"},
+    {"command": "support", "description": "پشتیبانی"},
+    {"command": "help", "description": "راهنما"},
+]
 
 
 def _namespaced(platform: str, update: dict[str, Any]) -> dict[str, Any]:
@@ -379,13 +386,15 @@ class CoreMixin:
                 users = self.db.list_users_for_owner(owner_id)
                 if not users:
                     continue
-                text = "\n".join(
-                    [
-                        i18n.t("monthly_notice_title"),
-                        *self._account_report(owner_id),
-                        "",
-                        i18n.t("monthly_notice_cta"),
-                    ]
+                text = i18n.with_header(
+                    "\n".join(
+                        [
+                            i18n.t("monthly_notice_title"),
+                            *self._account_report(owner_id),
+                            "",
+                            i18n.t("monthly_notice_cta"),
+                        ]
+                    )
                 )
                 kb = self.tg.keyboard(
                     [
@@ -423,17 +432,39 @@ class CoreMixin:
     def _handle_message(self, msg: dict[str, Any]) -> None:
         chat_id = msg["chat"]["id"]
         text = (msg.get("text") or "").strip()
-        # /start with no payload
-        if text.startswith("/start"):
-            payload = text[len("/start") :].strip()
-            self._handle_start(chat_id, msg.get("from", {}), payload)
+        from_user = msg.get("from", {})
+        cmd = text.split(maxsplit=1)[0].lower() if text.startswith("/") else ""
+        if "@" in cmd:
+            cmd = cmd.split("@", 1)[0]
+
+        if cmd == "/start":
+            payload = text[len(text.split(maxsplit=1)[0]) :].strip()
+            self._handle_start(chat_id, from_user, payload)
             return
+        if cmd in ("/menu", "/home"):
+            self._show_menu(chat_id, from_user)
+            return
+        if cmd == "/config":
+            user = self.db.get_user(from_user.get("id", 0))
+            self._show_connect(chat_id, user)
+            return
+        if cmd in ("/account", "/billing"):
+            user = self.db.get_user(from_user.get("id", 0))
+            self._show_billing(chat_id, user)
+            return
+        if cmd == "/support":
+            self._send_support(chat_id)
+            return
+        if cmd == "/help":
+            self._send_help(chat_id)
+            return
+
         # text-input conversation flows
         st = self._state.get(chat_id, {}).get("state")
         if st and self._handle_state(chat_id, msg, text):
             return
         # default: show menu
-        self._show_menu(chat_id, msg.get("from", {}))
+        self._show_menu(chat_id, from_user)
 
     def _handle_start(
         self, chat_id: int, from_user: dict[str, Any], payload: str
@@ -507,6 +538,22 @@ class CoreMixin:
         ]
         kb = self.tg.keyboard(rows)
         self.tg.send_message(chat_id, i18n.t("menu_admin"), reply_markup=kb)
+
+    def _support_handle(self) -> str:
+        handle = (getattr(self.cfg, "telegram_support_handle", "") or "").strip()
+        if not handle:
+            return ""
+        return handle if handle.startswith("@") else f"@{handle}"
+
+    def _send_support(self, chat_id: int) -> None:
+        handle = self._support_handle()
+        if handle:
+            self.tg.send_message(chat_id, i18n.t("cmd_support", handle=handle))
+        else:
+            self.tg.send_message(chat_id, i18n.t("cmd_support_missing"))
+
+    def _send_help(self, chat_id: int) -> None:
+        self.tg.send_message(chat_id, i18n.t("cmd_help"))
 
     def _handle_callback(self, cq: dict[str, Any]) -> None:
         data = cq.get("data") or ""

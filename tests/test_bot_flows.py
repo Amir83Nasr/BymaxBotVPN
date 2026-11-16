@@ -124,20 +124,22 @@ def test_debt_display_shows_calculation_and_update_note():
     assert "آخرین پرداخت" not in text
 
 
-def test_billing_report_splits_month_and_carried_over():
+def test_billing_report_shows_month_due_and_rate():
     bot = _bot()
     prev = timeutil.previous_period(timeutil.current_period())
     bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
     bot.db.add_month_delta("amir.nasr-m1", timeutil.current_period(), 1024**3, 0)
     bot._show_billing(100, bot.db.get_user(100))
-    lines = bot.tg.messages[-1][1].splitlines()
-    assert "ماه:" in lines[1]
-    assert "مصرف ماه" in lines[2]
-    assert "هزینه ماه" in lines[3]
-    assert set(lines[4]) == {"─"}
-    assert "هزینه کل" in lines[5]
-    assert "این ماه" in lines[6] and "مانده از قبل" in lines[6]
-    assert "بدهی فعلی" in "\n".join(lines)
+    text = bot.tg.messages[-1][1]
+    assert "📊 مصرف و حساب" in text
+    assert "📅 ماه:" in text
+    assert "📈 مصرف ماه" in text
+    assert "💰 هزینه ماه" in text
+    assert "بدهی فعلی" in text
+    assert "نرخ فعلی" in text and "هر گیگابایت" in text
+    assert "هزینه کل" not in text
+    assert "پرداخت‌ها" not in text
+    assert text.index("هزینه ماه") < text.index("بدهی فعلی") < text.index("نرخ فعلی")
 
 
 def test_payment_confirmation_shows_new_balance():
@@ -207,8 +209,9 @@ def test_monthly_notice_sends_on_day1_once_per_period(monkeypatch):
     assert sent > 0
     notice = bot.tg.messages[-1][1]
     assert "هزینه ماه" in notice
-    assert "هزینه کل" in notice
-    assert "────" in notice
+    assert "بدهی فعلی" in notice
+    assert "نرخ فعلی" in notice
+    assert "هزینه کل" not in notice
     assert "کل حساب" not in notice
     bot._maybe_send_monthly_notices()
     assert len(bot.tg.messages) == sent  # no duplicate
@@ -350,7 +353,7 @@ def test_add_user_delivers_link_and_customer_ready_text():
     texts = [text for _, text in bot.tg.messages]
     assert any("https://t.me/example_bot?start=" in t for t in texts)
     assert any("لینک اختصاصی" in t for t in texts)
-    assert any("هر گیگ ۱۰٬۰۰۰ تومان" in t for t in texts)
+    assert any("هر گیگابایت ۱۰٬۰۰۰ تومان" in t for t in texts)
     assert any("نامحدود" in t for t in texts)  # cap 0 label
     codes = [
         b["callback_data"]

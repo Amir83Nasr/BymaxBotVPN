@@ -63,6 +63,7 @@ class UserMixin:
         )
 
         # usage (with cap-aware title + optional progress bar)
+        lines.append("")
         used_gb = total / (1024**3)
         used_fa = timeutil.to_fa_digits(f"{used_gb:.1f}")
         if cap_gb > 0:
@@ -88,6 +89,7 @@ class UserMixin:
         # debt — one lifetime figure with its calculation, always transparent
         debt = self._debt_breakdown(user.peer_name)
         due = debt["due"]
+        lines.append("")
         lines.append(i18n.t("home_debt_title"))
         if due > 0:
             lines.append(
@@ -95,6 +97,7 @@ class UserMixin:
             )
         else:
             lines.append(i18n.t("home_account_settled"))
+        lines.append("")
         lines.append(
             i18n.t(
                 "debt_formula",
@@ -104,6 +107,7 @@ class UserMixin:
             )
         )
         if debt["last"]:
+            lines.append("")
             lines.append(i18n.t("home_last_payment"))
             lines.append(
                 i18n.t(
@@ -112,6 +116,7 @@ class UserMixin:
                     amount=timeutil.format_toman_fa(debt["last"]["amount_toman"]),
                 )
             )
+        lines.append("")
         lines.append(i18n.t("debt_note"))
         lines.append("")
         lines.append(
@@ -154,5 +159,5 @@ class UserMixin:
         else:
             rows.append([back])
         self.tg.send_message(
-            chat_id, "\n".join(lines), reply_markup=self.tg.keyboard(rows)
+            chat_id, i18n.with_header("\n".join(lines)), reply_markup=self.tg.keyboard(rows)
         )

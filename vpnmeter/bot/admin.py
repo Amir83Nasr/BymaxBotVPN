@@ -165,13 +165,18 @@ class AdminMixin:
         # blocked first, then highest debt, then highest usage
         scored.sort(key=lambda r: (not r[2], -r[0], -r[1]))
         rows = []
-        for due, _use, _blocked, owner, _npeers in scored[:20]:
-            label = f"👤 {owner} · {timeutil.to_fa_digits(str(due))}"
-            rows.append([self.tg.btn(label[:60], _CB_ADMIN_OWNER + owner[:50])])
+        for _due, _total_bytes, blocked, owner, _npeers in scored[:20]:
+            icon = "🔴" if blocked else "👤"
+            label = f"{icon} {owner}"
+            rows.append([self.tg.btn(label, _CB_ADMIN_OWNER + owner[:50])])
         if len(scored) > 20:
             rows.append([self.tg.btn("…", _CB_ADMIN_LIST)])
         rows.append([self.tg.btn(i18n.t("back"), _CB_ADMIN)])
-        self.tg.send_message(chat_id, "کاربر را انتخاب کنید:", reply_markup=self.tg.keyboard(rows))
+        self.tg.send_message(
+            chat_id,
+            "کاربر را انتخاب کنید:",
+            reply_markup=self.tg.keyboard(rows),
+        )
 
     def _admin_owner_detail(self, chat_id: int, owner_id: str) -> None:
         peers = self.db.list_peers_for_owner(owner_id)
@@ -186,17 +191,21 @@ class AdminMixin:
         reason_fa = {"admin": "دستی", "unpaid": "بدهی", "cap": "سقف"}
         if any(peer.disabled for peer in peers):
             why = "، ".join(reason_fa.get(r, r) for r in reasons) or "نامشخص"
-            status = f"مسدود ({why})"
+            status = f"🔴 مسدود ({why})"
         else:
-            status = "فعال"
+            status = "🟢 فعال"
         lines = [
-            f"{owner_id}",
-            f"وضعیت: {status}",
-            "پروفایل‌ها: " + "، ".join(p.display_name or p.name for p in peers),
-            f"مصرف ماه جاری: {timeutil.format_bytes_fa(total)}",
-            f"سقف: {cap_gb} گیگ" if cap_gb else "سقف: نامحدود",
-            f"بدهی کل: {timeutil.format_toman_fa(debt['due'])} تومان",
-            f"محاسبه: {timeutil.to_fa_digits(str(debt['gb']))} گیگ × "
+            f"👤 حساب: {owner_id}",
+            f"📌 وضعیت: {status}",
+            "⚙️ پروفایل‌ها: " + "، ".join(p.display_name or p.name for p in peers),
+            f"📈 مصرف ماه جاری: {timeutil.format_bytes_fa(total)}",
+            (
+                f"📏 سقف: {timeutil.to_fa_digits(str(cap_gb))} گیگابایت"
+                if cap_gb
+                else "📏 سقف: نامحدود"
+            ),
+            f"💳 بدهی کل: {timeutil.format_toman_fa(debt['due'])} تومان",
+            f"🧮 محاسبه: {timeutil.to_fa_digits(str(debt['gb']))} گیگ × "
             f"{timeutil.format_toman_fa(debt['price'])} تومان − "
             f"{timeutil.format_toman_fa(debt['paid'])} تومان پرداخت",
         ]
@@ -215,7 +224,9 @@ class AdminMixin:
                 ],
             ]
         )
-        self.tg.send_message(chat_id, "\n".join(lines), reply_markup=kb)
+        self.tg.send_message(
+            chat_id, i18n.with_header("\n".join(lines)), reply_markup=kb
+        )
 
     def _admin_link_issue(self, chat_id: int, owner_id: str) -> None:
         peer_name = self.db.representative_peer_for_owner(owner_id)
