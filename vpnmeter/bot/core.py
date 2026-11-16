@@ -24,6 +24,9 @@ from .callbacks import (
     _CB_ADMIN_BROADCAST,
     _CB_ADMIN_CAP_OWNER,
     _CB_ADMIN_CFG_ONE,
+    _CB_ADMIN_JOIN_NO,
+    _CB_ADMIN_JOIN_OK,
+    _CB_ADMIN_JOINS,
     _CB_ADMIN_LINK_OWNER,
     _CB_ADMIN_LIST,
     _CB_ADMIN_LIST_PAGE,
@@ -34,23 +37,21 @@ from .callbacks import (
     _CB_ADMIN_SEARCH,
     _CB_ADMIN_SEND_CONFIG,
     _CB_BACK,
-    _CB_CONFIG,
-    _CB_INVOICE,
+    _CB_BILLING,
+    _CB_CONNECT,
+    _CB_CONNECT_PEER,
+    _CB_JOIN_REQ,
+    _CB_PAY_HISTORY,
     _CB_PAY_PREV,
     _CB_PAY_PREV_2,
     _CB_PAY_PREV_3,
     _CB_PROFILE_CONFIG,
-    _CB_PROFILE_INVOICE,
     _CB_PROFILE_OPEN,
     _CB_PROFILE_QR,
     _CB_PROFILE_RENAME,
-    _CB_PROFILE_STATUS,
     _CB_PROFILE_USAGE,
     _CB_PROFILES,
-    _CB_QR,
-    _CB_STATUS,
     _CB_SUPPORT,
-    _CB_USAGE,
 )
 
 log = logging.getLogger(__name__)
@@ -317,12 +318,15 @@ class CoreMixin:
             log.exception("event=usage-prune-error")
 
     def _maybe_send_monthly_notices(self) -> None:
-        """On the first check after a month rollover, bill each user."""
+        """Once per Jalali month, on day 1 — or catch up if day 1 was missed."""
         period = timeutil.current_period()
         prev = timeutil.previous_period(period)
         key = f"billing_notice_{period}"
         if self.db.get_meta(key):
             return
+        if not timeutil.is_month_start(timeutil.now_ts()):
+            # day 1 already passed without sending (bot was down): send now
+            log.info("event=billing-notice-catchup period=%s", period)
         sent = 0
         try:
             for owner_id in self.db.list_owner_ids():
@@ -391,32 +395,27 @@ class CoreMixin:
             self._show_menu(chat_id, msg.get("from", {}))
             return
         if text.startswith("/status"):
-            self._show_status(
+            self._send_home(
                 chat_id, self.db.get_user(msg.get("from", {}).get("id", 0))
             )
             return
         if text.startswith("/usage"):
-            self._show_usage_history(
+            self._show_billing(
                 chat_id, self.db.get_user(msg.get("from", {}).get("id", 0))
             )
             return
         if text.startswith("/invoice"):
-            self._show_invoice(
+            self._show_billing(
                 chat_id, self.db.get_user(msg.get("from", {}).get("id", 0))
             )
             return
         if text.startswith("/config"):
-            self._send_config(
+            self._show_connect(
                 chat_id, self.db.get_user(msg.get("from", {}).get("id", 0))
             )
             return
         if text.startswith("/support"):
-            kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_BACK)]])
-            self.tg.send_message(
-                chat_id,
-                i18n.t("support_text", admin_handle="@" + self.cfg.support_handle),
-                reply_markup=kb,
-            )
+            self._show_support(chat_id)
             return
         # text-input conversation flows
         st = self._state.get(chat_id, {}).get("state")
@@ -452,17 +451,11 @@ class CoreMixin:
             return
         user = self.db.get_user(tg_id)
         if user:
-            self.tg.send_message(
-                chat_id,
-                i18n.t(
-                    "welcome_user",
-                    name=user.display_name or "کاربر",
-                    peer=user.peer_name,
-                ),
-            )
-            self._send_user_menu(chat_id)
+            self._send_home(chat_id, user)
         else:
+            kb = self.tg.keyboard([[self.tg.btn(i18n.t("join_btn"), _CB_JOIN_REQ)]])
             self._send_welcome(chat_id, i18n.t("welcome_unbound"))
+            self.tg.send_message(chat_id, i18n.t("join_btn"), reply_markup=kb)
 
     def _send_welcome(self, chat_id: int, text: str) -> None:
         path = getattr(self.cfg, "brand_logo_path", "")
@@ -479,48 +472,19 @@ class CoreMixin:
         tg_id = from_user.get("id", 0)
         if self._is_admin("soroush" if tg_id < 0 else "telegram", abs(tg_id)):
             self._send_admin_menu(chat_id)
-        elif self.db.get_user(tg_id):
-            self._send_user_menu(chat_id)
+            return
+        user = self.db.get_user(tg_id)
+        if user:
+            self._send_home(chat_id, user)
         else:
-            self.tg.send_message(chat_id, i18n.t("welcome_unbound"))
-
-    def _send_user_menu(self, chat_id: int) -> None:
-        rows = [
-            [
-                self.tg.btn(i18n.t("menu_status"), _CB_STATUS),
-                self.tg.btn(i18n.t("menu_my_config"), _CB_CONFIG),
-            ],
-            [
-                self.tg.btn(i18n.t("menu_usage"), _CB_USAGE),
-                self.tg.btn(i18n.t("menu_invoice"), _CB_INVOICE),
-            ],
-        ]
-        user = self.db.get_user(chat_id)
-        rows.append([self.tg.btn(i18n.t("menu_profiles"), _CB_PROFILES)])
-        rows.append([self.tg.btn(i18n.t("menu_support"), _CB_SUPPORT)])
-        if user and self._is_admin(
-            "soroush" if chat_id < 0 else "telegram", abs(chat_id)
-        ):
-            rows.append([self.tg.btn(i18n.t("menu_admin"), _CB_ADMIN)])
-        kb = self.tg.keyboard(rows)
-        self.tg.send_message(chat_id, "منوی اصلی:", reply_markup=kb)
+            kb = self.tg.keyboard([[self.tg.btn(i18n.t("join_btn"), _CB_JOIN_REQ)]])
+            self.tg.send_message(chat_id, i18n.t("welcome_unbound"), reply_markup=kb)
 
     def _send_admin_menu(self, chat_id: int) -> None:
         rows: list = []
         user = self.db.get_user(chat_id)
         if user:
-            rows += [
-                [
-                    self.tg.btn(i18n.t("menu_status"), _CB_STATUS),
-                    self.tg.btn(i18n.t("menu_my_config"), _CB_CONFIG),
-                ],
-                [
-                    self.tg.btn(i18n.t("menu_usage"), _CB_USAGE),
-                    self.tg.btn(i18n.t("menu_invoice"), _CB_INVOICE),
-                ],
-            ]
-            rows.append([self.tg.btn(i18n.t("menu_profiles"), _CB_PROFILES)])
-            rows.append([self.tg.btn(i18n.t("menu_support"), _CB_SUPPORT)])
+            rows += self._user_menu_rows()
         rows += [
             [
                 self.tg.btn(i18n.t("admin_list_users"), _CB_ADMIN_LIST),
@@ -531,6 +495,7 @@ class CoreMixin:
             ],
             [
                 self.tg.btn(i18n.t("admin_broadcast"), _CB_ADMIN_BROADCAST),
+                self.tg.btn(i18n.t("admin_joins_btn"), _CB_ADMIN_JOINS),
             ],
             [self.tg.btn(i18n.t("admin_reload"), _CB_ADMIN_RELOAD)],
         ]
@@ -556,31 +521,29 @@ class CoreMixin:
             self._state.pop(chat_id, None)
             self._show_menu(chat_id, cq.get("from", {}))
             return
-        if data == _CB_STATUS:
-            self._show_status(chat_id, user)
+        if data == _CB_CONNECT:
+            self._show_connect(chat_id, user)
             return
-        if data == _CB_CONFIG:
-            self._send_config(chat_id, user)
+        if data.startswith(_CB_CONNECT_PEER):
+            self._show_connect_peer(chat_id, user, data[len(_CB_CONNECT_PEER) :])
             return
-        if data == _CB_QR:
-            self._send_qr(chat_id, user)
+        if data == _CB_BILLING:
+            self._show_billing(chat_id, user)
             return
-        if data == _CB_USAGE:
-            self._show_usage_history(chat_id, user)
-            return
-        if data == _CB_INVOICE:
-            self._show_invoice(chat_id, user)
+        if data == _CB_PAY_HISTORY:
+            self._show_pay_history(chat_id, user)
             return
         if data == _CB_SUPPORT:
-            kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_BACK)]])
-            self.tg.send_message(
-                chat_id,
-                i18n.t("support_text", admin_handle="@" + self.cfg.support_handle),
-                reply_markup=kb,
-            )
+            self._show_support(chat_id)
+            return
+        if data == _CB_JOIN_REQ:
+            self._join_begin(chat_id, cq.get("from", {}))
             return
         if data == _CB_PROFILES:
             self._show_profiles(chat_id, user)
+            return
+        if data == _CB_ADMIN_JOINS and is_admin:
+            self._admin_joins_list(chat_id)
             return
         if data == _CB_PAY_PREV:
             self._pay_confirm(chat_id, user, step=1)
@@ -596,14 +559,8 @@ class CoreMixin:
         if data.startswith(_CB_PROFILE_OPEN):
             self._show_profile_menu(chat_id, user, data[len(_CB_PROFILE_OPEN) :])
             return
-        if data.startswith(_CB_PROFILE_STATUS):
-            self._show_profile_status(chat_id, user, data[len(_CB_PROFILE_STATUS) :])
-            return
         if data.startswith(_CB_PROFILE_USAGE):
             self._show_profile_usage(chat_id, user, data[len(_CB_PROFILE_USAGE) :])
-            return
-        if data.startswith(_CB_PROFILE_INVOICE):
-            self._show_profile_invoice(chat_id, user, data[len(_CB_PROFILE_INVOICE) :])
             return
         if data.startswith(_CB_PROFILE_CONFIG):
             self._send_profile_config(chat_id, user, data[len(_CB_PROFILE_CONFIG) :])
@@ -687,5 +644,17 @@ class CoreMixin:
                 self.tg.send_message(chat_id, i18n.t("not_authorized"))
                 return
             self._admin_send_config_one(chat_id, peer.owner_id, peer.name)
+            return
+        if data.startswith(_CB_ADMIN_JOIN_OK) and is_admin:
+            try:
+                self._admin_join_approve(chat_id, int(data[len(_CB_ADMIN_JOIN_OK):]))
+            except ValueError:
+                pass
+            return
+        if data.startswith(_CB_ADMIN_JOIN_NO) and is_admin:
+            try:
+                self._admin_join_reject(chat_id, int(data[len(_CB_ADMIN_JOIN_NO):]))
+            except ValueError:
+                pass
             return
         self.tg.send_message(chat_id, i18n.t("unknown_command"))

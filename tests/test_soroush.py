@@ -98,13 +98,13 @@ def test_soroush_bound_user_gets_user_menu():
     bot = _bot()
     bot._dispatch_on("soroush", _upd(200, "/start"))
     assert bot.db.get_user(-200) is not None
-    assert any("منوی اصلی" in text for _, text in bot.soroush.messages)
+    assert any("سلام" in text for _, text in bot.soroush.messages)
 
 
 def test_soroush_unbound_user_gets_unbound():
     bot = _bot()
     bot._dispatch_on("soroush", _upd(999, "/start"))
-    assert any("لینک" in text for _, text in bot.soroush.messages)
+    assert any("عضویت" in text for _, text in bot.soroush.messages)
 
 
 def test_soroush_admin_gets_admin_menu():

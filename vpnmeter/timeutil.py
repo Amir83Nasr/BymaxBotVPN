@@ -160,6 +160,13 @@ def current_period() -> str:
     return period_for(now_ts())
 
 
+def is_month_start(ts: int) -> bool:
+    """True when the Tehran date is day 1 of its Jalali month."""
+    dt = to_tehran(ts)
+    _jy, _jm, jd = gregorian_to_jalali(dt.year, dt.month, dt.day)
+    return jd == 1
+
+
 def parse_period(p: str) -> tuple[int, int]:
     y, m = p.split("-")
     return int(y), int(m)
@@ -183,24 +190,32 @@ def previous_period(period: str) -> str:
     return f"{jy:04d}-{jm - 1:02d}"
 
 
+_MONTHS = [
+    "فروردین",
+    "اردیبهشت",
+    "خرداد",
+    "تیر",
+    "مرداد",
+    "شهریور",
+    "مهر",
+    "آبان",
+    "آذر",
+    "دی",
+    "بهمن",
+    "اسفند",
+]
+
+
 def period_label_fa(period: str) -> str:
     """Jalali month label, e.g. 'مهر ۱۴۰۵'."""
     jy, jm = parse_period(period)
-    names = [
-        "فروردین",
-        "اردیبهشت",
-        "خرداد",
-        "تیر",
-        "مرداد",
-        "شهریور",
-        "مهر",
-        "آبان",
-        "آذر",
-        "دی",
-        "بهمن",
-        "اسفند",
-    ]
-    return f"{names[jm - 1]} {to_fa_digits(str(jy))}"
+    return f"{_MONTHS[jm - 1]} {to_fa_digits(str(jy))}"
+
+
+def month_name_fa(period: str) -> str:
+    """Jalali month name only, e.g. 'مهر'."""
+    _jy, jm = parse_period(period)
+    return _MONTHS[jm - 1]
 
 
 _FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹"
@@ -208,6 +223,32 @@ _FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹"
 
 def to_fa_digits(s: str) -> str:
     return "".join(_FA_DIGITS[int(c)] if c.isdigit() else c for c in s)
+
+
+def format_toman_fa(n: int) -> str:
+    """Integer toman -> Persian digits grouped with the ٬ thousands separator."""
+    grouped = f"{int(n):,}".replace(",", "٬")
+    return to_fa_digits(grouped)
+
+
+def day_label_fa(ts: int) -> str:
+    """Jalali day-month label from a unix timestamp, e.g. '۵ مهر'."""
+    dt = to_tehran(ts)
+    _jy, jm, jd = gregorian_to_jalali(dt.year, dt.month, dt.day)
+    return f"{to_fa_digits(str(jd))} {_MONTHS[jm - 1]}"
+
+
+def format_gb_fa(n_bytes: int, *, decimals: int = 1) -> str:
+    """Bytes -> Persian GB string with the given decimals, e.g. '۸٫۴'."""
+    gb = int(n_bytes) / (1024**3)
+    return to_fa_digits(f"{gb:.{decimals}f}")
+
+
+def usage_bar(fraction: float, width: int = 10) -> str:
+    """Simple block progress bar, clamped to [0, 1]."""
+    frac = max(0.0, min(1.0, fraction))
+    filled = int(round(frac * width))
+    return "█" * filled + "░" * (width - filled)
 
 
 def format_bytes_fa(n: int) -> str:

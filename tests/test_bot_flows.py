@@ -101,15 +101,41 @@ def test_self_confirm_payment_zeroes_prev_month():
     assert bot._peer_due("amir.nasr", prev) == 0
 
 
-def test_monthly_notice_sends_once_per_period():
+def test_monthly_notice_sends_on_day1_once_per_period(monkeypatch):
     bot = _bot()
-    prev = timeutil.previous_period(timeutil.current_period())
-    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
+    start, _ = timeutil.period_bounds("1405-01")
+    next_start, _ = timeutil.period_bounds("1405-02")
+    bot.db.add_month_delta(
+        "amir.nasr-m1", timeutil.previous_period("1405-01"), 1024**3, 0
+    )
+
+    # day 1: fires once, no duplicate on later ticks
+    monkeypatch.setattr(timeutil, "now_ts", lambda: start + 3600)
     bot._maybe_send_monthly_notices()
     sent = len(bot.tg.messages)
     assert sent > 0
     bot._maybe_send_monthly_notices()
     assert len(bot.tg.messages) == sent  # no duplicate
+
+    # next Jalali month, day 1: fires again under the new period key
+    monkeypatch.setattr(timeutil, "now_ts", lambda: next_start + 3600)
+    bot._maybe_send_monthly_notices()
+    assert len(bot.tg.messages) == 2 * sent
+
+
+def test_monthly_notice_catches_up_when_day1_missed(monkeypatch):
+    bot = _bot()
+    start, _ = timeutil.period_bounds("1405-01")
+    bot.db.add_month_delta(
+        "amir.nasr-m1", timeutil.previous_period("1405-01"), 1024**3, 0
+    )
+    # bot was down on day 1, first run on day 3 → sends anyway, then holds
+    monkeypatch.setattr(timeutil, "now_ts", lambda: start + 2 * 86400)
+    bot._maybe_send_monthly_notices()
+    sent = len(bot.tg.messages)
+    assert sent > 0
+    bot._maybe_send_monthly_notices()
+    assert len(bot.tg.messages) == sent  # flag set, no repeat
 
 
 def test_admin_list_paginates_and_searches():

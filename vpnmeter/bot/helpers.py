@@ -15,6 +15,50 @@ log = logging.getLogger(__name__)
 
 
 class HelpersMixin:
+    # ── JOIN (self-service entry) ─────────────────────────────
+    def _admin_ids_for(self, uid: int):
+        if uid < 0:
+            return list(self.cfg.soroush_admin_ids)
+        return list(self.cfg.admin_ids)
+
+    def _join_begin(self, chat_id: int, from_user: dict) -> None:
+        from .. import i18n as _i18n
+        from ..pivpn import assert_name
+
+        from_id = from_user.get("id", 0)
+        if self.db.get_user(from_id):
+            self._show_menu(chat_id, {"id": from_id})
+            return
+        pending = self.db.get_join_request(from_id)
+        if pending and pending["status"] == "pending":
+            self.tg.send_message(chat_id, _i18n.t("join_pending"))
+            return
+        # auto request: no manual name entry, peer name derived from sender id
+        display = (
+            (from_user.get("first_name") or "")
+            + " "
+            + (from_user.get("last_name") or "")
+        ).strip() or from_user.get("username") or None
+        base = f"{'s' if from_id < 0 else 't'}{abs(from_id)}"
+        want = base
+        i = 2
+        while self.db.get_peer(want) is not None and i < 100:
+            suffix = f"-{i}"
+            want = base[: 15 - len(suffix)] + suffix
+            i += 1
+        try:
+            want = assert_name(want)
+        except Exception:
+            self.tg.send_message(chat_id, _i18n.t("join_busy"))
+            return
+        try:
+            self.db.upsert_join_request(from_id, display, want)
+        except Exception:
+            self.tg.send_message(chat_id, _i18n.t("join_busy"))
+            return
+        self.tg.send_message(chat_id, _i18n.t("join_received"))
+        self._notify_admins_join(from_id, want, display)
+
     # ── HELPERS ───────────────────────────────────────────────
     def _period_due(self, owner_id: str, period: str) -> int:
         rx, tx, _cap = self.db.get_owner_month_total(owner_id, period)

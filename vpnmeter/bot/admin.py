@@ -13,6 +13,8 @@ from .callbacks import (
     _CB_ADMIN_BLOCK_OWNER,
     _CB_ADMIN_CAP_OWNER,
     _CB_ADMIN_CFG_ONE,
+    _CB_ADMIN_JOIN_NO,
+    _CB_ADMIN_JOIN_OK,
     _CB_ADMIN_LINK_OWNER,
     _CB_ADMIN_LIST,
     _CB_ADMIN_LIST_PAGE,
@@ -37,6 +39,36 @@ class AdminMixin:
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
 
+    def _admin_ids_for(self, uid: int) -> list[int]:
+        if uid < 0:
+            return [-abs(a) for a in self.cfg.soroush_admin_ids] or [
+                -abs(a) for a in self.cfg.admin_ids
+            ]
+        return list(self.cfg.admin_ids)
+
+    def _notify_admins_join(
+        self, uid: int, name: str, display: str | None
+    ) -> None:
+        from ..tg import TelegramError
+
+        for aid in self._admin_ids_for(uid):
+            try:
+                kb = self.tg.keyboard(
+                    [
+                        [
+                            self.tg.btn("تایید", _CB_ADMIN_JOIN_OK + str(uid)),
+                            self.tg.btn("رد", _CB_ADMIN_JOIN_NO + str(uid)),
+                        ]
+                    ]
+                )
+                self._sender_for(aid).send_message(
+                    aid,
+                    i18n.t("join_admin_row", name=name, user=display or str(uid)),
+                    reply_markup=kb,
+                )
+            except TelegramError:
+                continue
+
     # -- A1: paginated + searchable + debt-sorted list --
     def _admin_list(self, chat_id: int, page: int = 0, query: str = "") -> None:
         owners = self.db.list_owner_ids()
@@ -47,7 +79,7 @@ class AdminMixin:
             q = query.lower()
             owners = [o for o in owners if q in o.lower()]
             if not owners:
-                self.tg.send_message(chat_id, "🔴 چیزی با این جستجو یافت نشد.")
+                self.tg.send_message(chat_id, "چیزی با این جستجو یافت نشد.")
                 return
         period = timeutil.current_period()
         scored = []
@@ -63,42 +95,39 @@ class AdminMixin:
         page = max(0, min(page, pages - 1))
         chunk = scored[page * _PAGE : (page + 1) * _PAGE]
         rows = []
-        for due, use, blocked, owner, npeers in chunk:
-            flag = "🔴" if blocked else "🟢"
+        for due, use, _blocked, owner, npeers in chunk:
             debt = f" — {timeutil.to_fa_digits(str(due))}" if due > 0 else ""
-            text = (
-                f"{flag} {owner} ({npeers}) - {timeutil.format_bytes_fa(use)}{debt}"
-            )
+            text = f"{owner} ({npeers}) - {timeutil.format_bytes_fa(use)}{debt}"
             # ponytail: callback cap 64B — owner suffix trimmed to fit
             rows.append([self.tg.btn(text[:60], _CB_ADMIN_OWNER + owner[:50])])
         nav = []
         if page > 0:
-            nav.append(self.tg.btn("◀️ قبلی", f"{_CB_ADMIN_LIST_PAGE}{page - 1}"))
+            nav.append(self.tg.btn("قبلی", f"{_CB_ADMIN_LIST_PAGE}{page - 1}"))
         if page < pages - 1:
-            nav.append(self.tg.btn(f"بعدی ▶️ ({page + 1}/{pages})", f"{_CB_ADMIN_LIST_PAGE}{page + 1}"))
+            nav.append(self.tg.btn(f"بعدی ({page + 1}/{pages})", f"{_CB_ADMIN_LIST_PAGE}{page + 1}"))
         elif pages > 1:
             nav.append(self.tg.btn(f"({page + 1}/{pages})", f"{_CB_ADMIN_LIST_PAGE}{page}"))
         if nav:
             rows.append(nav)
-        rows.append([self.tg.btn("🔍 جستجو", _CB_ADMIN_SEARCH)])
+        rows.append([self.tg.btn("جستجو", _CB_ADMIN_SEARCH)])
         rows.append([self.tg.btn(i18n.t("back"), _CB_ADMIN)])
-        title = "👥 کاربر را انتخاب کنید:"
+        title = "کاربر را انتخاب کنید:"
         if query:
-            title += f' 🔍 "{query}"'
+            title += f" ({query})"
         self.tg.send_message(chat_id, title, reply_markup=self.tg.keyboard(rows))
 
     def _admin_list_search_begin(self, chat_id: int) -> None:
         self._state[chat_id] = {"state": State.ADMIN_LIST_SEARCH}
         self.tg.send_message(
             chat_id,
-            "🔍 بخشی از نام کاربر را بفرستید (خالی = همه):",
+            "بخشی از نام کاربر را بفرستید (خالی = همه):",
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
 
     def _admin_owner_detail(self, chat_id: int, owner_id: str) -> None:
         peers = self.db.list_peers_for_owner(owner_id)
         if not peers:
-            self.tg.send_message(chat_id, "🔴 کاربر یافت نشد.")
+            self.tg.send_message(chat_id, "کاربر یافت نشد.")
             return
         period = timeutil.current_period()
         rx, tx, cap_gb = self.db.get_owner_month_total(owner_id, period)
@@ -109,14 +138,14 @@ class AdminMixin:
         reason_fa = {"admin": "دستی", "unpaid": "بدهی", "cap": "سقف"}
         if any(peer.disabled for peer in peers):
             why = "، ".join(reason_fa.get(r, r) for r in reasons) or "نامشخص"
-            status = f"🔴 مسدود ({why})"
+            status = f"مسدود ({why})"
         else:
-            status = "🟢 فعال"
+            status = "فعال"
         # A4-fix: single lifetime-consistent debt (no per-month ceil mix)
         lines = [
-            f"👤 `{owner_id}`",
+            f"{owner_id}",
             f"وضعیت: {status}",
-            "پروفایل‌ها: " + "، ".join(f"`{p.display_name or p.name}`" for p in peers),
+            "پروفایل‌ها: " + "، ".join(p.display_name or p.name for p in peers),
             f"مصرف ماه جاری: {timeutil.format_bytes_fa(total)}",
             f"سقف: {cap_gb} گیگ" if cap_gb else "سقف: نامحدود",
             f"بدهی کل: {timeutil.to_fa_digits(str(lifetime_due))} تومان",
@@ -187,7 +216,7 @@ class AdminMixin:
             )
         )
         kb_rows = [
-            [self.tg.btn(f"👤 {name}", _CB_ADMIN_OWNER + name[:50])]
+            [self.tg.btn(f"{name}", _CB_ADMIN_OWNER + name[:50])]
             for name, _rx, _tx, _peers in rows[:_PAGE]
         ]
         kb_rows.append([self.tg.btn(i18n.t("back"), _CB_ADMIN)])
@@ -204,17 +233,17 @@ class AdminMixin:
         text = i18n.t("admin_reload_ok", n=str(n))
         diff = []
         if added:
-            diff.append("➕ " + "، ".join(f"`{a}`" for a in added[:10]))
+            diff.append("، ".join(a for a in added[:10]))
         if removed:
-            diff.append("➖ " + "، ".join(f"`{r}`" for r in removed[:10]))
+            diff.append("، ".join(r for r in removed[:10]))
         if diff:
-            text += "\n" + "\n".join(diff)
+            text += "\n"+ "\n".join(diff)
         self.tg.send_message(chat_id, text, reply_markup=kb)
 
     def _admin_link_issue(self, chat_id: int, owner_id: str) -> None:
         peer_name = self.db.representative_peer_for_owner(owner_id)
         if peer_name is None:
-            self.tg.send_message(chat_id, "🔴 کاربر یافت نشد.")
+            self.tg.send_message(chat_id, "کاربر یافت نشد.")
             return
         token = make_token()
         self.db.create_ephemeral(token, peer_name, self.cfg.ephemeral_ttl_hours)
@@ -225,7 +254,7 @@ class AdminMixin:
             i18n.t("admin_link_ok", ttl=str(self.cfg.ephemeral_ttl_hours), url=link),
             reply_markup=kb,
         )
-        profiles = " ".join(p.name for p in self.db.list_peers_for_owner(owner_id))
+        profiles = "".join(p.name for p in self.db.list_peers_for_owner(owner_id))
         self.tg.send_message(
             chat_id,
             i18n.t(
@@ -250,9 +279,9 @@ class AdminMixin:
         # A3: one-shot — prefill suggested amount = lifetime due
         due = self._lifetime_due(owner_id)
         hint = (
-            f"\n💡 بدهی فعلی: {timeutil.to_fa_digits(str(due))} تومان."
+            f"\nبدهی فعلی: {timeutil.to_fa_digits(str(due))} تومان."
             " همین عدد را بفرستید یا مبلغ دلخواه."
-            if due > 0 else "\n💡 بدهی صفر است. مبلغ دلخواه ثبت می‌شود."
+            if due > 0 else "\nبدهی صفر است. مبلغ دلخواه ثبت می‌شود."
         )
         self._state[chat_id] = {
             "state": State.ADMIN_PAY_AMOUNT,
@@ -268,7 +297,7 @@ class AdminMixin:
     def _admin_block_toggle(self, chat_id: int, owner_id: str) -> None:
         peers = self.db.list_peers_for_owner(owner_id)
         if not peers:
-            self.tg.send_message(chat_id, "🔴 کاربر یافت نشد.")
+            self.tg.send_message(chat_id, "کاربر یافت نشد.")
             return
         try:
             disable = not any(peer.disabled for peer in peers)
@@ -276,22 +305,22 @@ class AdminMixin:
                 for peer in peers:
                     self.pivpn.disable(peer.name)
                     self.db.set_peer_blocked(peer.name, True, "admin")
-                self.tg.send_message(chat_id, "⛔ مسدود شد (دستی).")
+                self.tg.send_message(chat_id, "مسدود شد (دستی).")
             else:
                 for peer in peers:
                     self.pivpn.enable(peer.name)
                     self.db.set_peer_blocked(peer.name, False, "")
-                self.tg.send_message(chat_id, "🟢 آزاد شد.")
+                self.tg.send_message(chat_id, "آزاد شد.")
             self._admin_owner_detail(chat_id, owner_id)
         except PivpnError as e:
-            self.tg.send_message(chat_id, f"🔴 `{e}`")
+            self.tg.send_message(chat_id, f"{e}")
 
     # -- A5: ask label, then create profile --
     def _admin_add_profile(self, chat_id: int, owner_id: str) -> None:
         self._state[chat_id] = {"state": State.ADMIN_ADD_PROFILE_LABEL, "peer": owner_id}
         self.tg.send_message(
             chat_id,
-            "🏷️ نام نمایشی پروفایل جدید؟ (حداکثر ۳۰ کاراکتر، خالی = خودکار)",
+            "نام نمایشی پروفایل جدید؟ (حداکثر ۳۰ کاراکتر، خالی = خودکار)",
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
 
@@ -319,10 +348,10 @@ class AdminMixin:
                     chat_id,
                     cfg_text.encode("utf-8"),
                     filename=f"{name}.conf",
-                    caption=f"{i18n.t('config_caption')}\n`{label or name}`",
+                    caption=f"{i18n.t('config_caption')}\n{label or name}",
                 )
             except PivpnError as e:
-                self.tg.send_message(chat_id, f"🔴 کانفیگ: `{e}`")
+                self.tg.send_message(chat_id, f"کانفیگ: {e}")
         except PivpnError as e:
             self.tg.send_message(chat_id, i18n.t("admin_add_fail", err=str(e)))
         finally:
@@ -333,18 +362,18 @@ class AdminMixin:
     def _admin_send_config(self, chat_id: int, owner_id: str) -> None:
         peers = self.db.list_peers_for_owner(owner_id)
         if not peers:
-            self.tg.send_message(chat_id, "🔴 کاربر یافت نشد.")
+            self.tg.send_message(chat_id, "کاربر یافت نشد.")
             return
         if len(peers) == 1:
             self._admin_send_config_one(chat_id, owner_id, peers[0].name)
             return
         rows = [
-            [self.tg.btn(f"📥 {p.display_name or p.name}", _CB_ADMIN_CFG_ONE + p.name[:50])]
+            [self.tg.btn(f"{p.display_name or p.name}", _CB_ADMIN_CFG_ONE + p.name[:50])]
             for p in peers
         ]
         rows.append([self.tg.btn(i18n.t("back"), _CB_ADMIN_OWNER + owner_id[:50])])
         self.tg.send_message(
-            chat_id, "📥 کدام کانفیگ ارسال شود؟", reply_markup=self.tg.keyboard(rows)
+            chat_id, "کدام کانفیگ ارسال شود؟", reply_markup=self.tg.keyboard(rows)
         )
 
     def _admin_send_config_one(self, chat_id: int, owner_id: str, peer_name: str) -> None:
@@ -355,13 +384,13 @@ class AdminMixin:
         try:
             cfg_text = self.pivpn.read_client_config(peer.name)
         except PivpnError as e:
-            self.tg.send_message(chat_id, f"🔴 `{peer.name}`: `{e}`")
+            self.tg.send_message(chat_id, f"{peer.name}: {e}")
             return
         self.tg.send_document(
             chat_id,
             cfg_text.encode("utf-8"),
             filename=f"{peer.name}.conf",
-            caption=f"{i18n.t('config_caption')}\n`{peer.display_name or peer.name}`",
+            caption=f"{i18n.t('config_caption')}\n{peer.display_name or peer.name}",
         )
         try:
             import io
@@ -374,7 +403,7 @@ class AdminMixin:
             sender = self._sender_for(chat_id)
             sender.send_photo(
                 chat_id, buf.getvalue(),
-                caption=f"📱 QR — `{peer.display_name or peer.name}`",
+                caption=f"QR — {peer.display_name or peer.name}",
             )
         except ImportError:
             pass
@@ -396,15 +425,15 @@ class AdminMixin:
         kb = self.tg.keyboard(
             [
                 [
-                    self.tg.btn(f"✅ ارسال به {count} نفر", _CB_ADMIN_BCAST_OK),
-                    self.tg.btn("✏️ ویرایش", _CB_ADMIN_BCAST_NO),
+                    self.tg.btn(f"ارسال به {count} نفر", _CB_ADMIN_BCAST_OK),
+                    self.tg.btn("ویرایش", _CB_ADMIN_BCAST_NO),
                 ],
                 [self.tg.btn(i18n.t("cancel"), _CB_BACK)],
             ]
         )
         self.tg.send_message(
             chat_id,
-            "👁️ پیش‌نمایش پیام همگانی:\n\n" + text,
+            "پیش‌نمایش پیام همگانی:\n\n"+ text,
             reply_markup=kb,
         )
 
@@ -427,6 +456,91 @@ class AdminMixin:
         kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN)]])
         self.tg.send_message(
             chat_id,
-            f"✅ پیام به {sent} کاربر ارسال شد.",
+            f"پیام به {sent} کاربر ارسال شد.",
             reply_markup=kb,
         )
+
+    # -- JOIN REQUESTS: list / approve / reject --
+    def _admin_joins_list(self, chat_id: int) -> None:
+        pending = self.db.list_pending_joins()
+        if not pending:
+            self.tg.send_message(chat_id, i18n.t("join_admin_empty"))
+            return
+        self.tg.send_message(
+            chat_id, i18n.t("join_admin_title", n=str(len(pending)))
+        )
+        for req in pending[:10]:
+            uid = req["telegram_id"]
+            rows = [
+                [self.tg.btn(i18n.t("back"), _CB_ADMIN)],
+                [
+                    self.tg.btn("تایید", _CB_ADMIN_JOIN_OK + str(uid)),
+                    self.tg.btn("رد", _CB_ADMIN_JOIN_NO + str(uid)),
+                ],
+            ]
+            self.tg.send_message(
+                chat_id,
+                i18n.t(
+                    "join_admin_row",
+                    name=req["want_name"],
+                    user=req["display_name"] or str(uid),
+                ),
+                reply_markup=self.tg.keyboard(rows),
+            )
+
+    def _admin_join_approve(self, chat_id: int, uid: int) -> None:
+        from .. import timeutil
+        from ..owners import normalize_owner_id
+        from ..pivpn import assert_name
+
+        req = self.db.get_join_request(uid)
+        if req is None or req["status"] != "pending":
+            self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
+            return
+        try:
+            name = assert_name(req["want_name"])
+        except PivpnError:
+            self.db.set_join_status(uid, "rejected")
+            self._sender_for(uid).send_message(uid, i18n.t("join_rejected"))
+            self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))
+            return
+        if self.db.get_peer(name) is not None:
+            self.db.set_join_status(uid, "rejected")
+            self._sender_for(uid).send_message(uid, i18n.t("join_rejected"))
+            self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))
+            return
+        try:
+            if not self._dry_run:
+                self.pivpn.add(name)
+                pubkey = self._new_peer_pubkey(name)
+                ip = self._new_peer_ip(name)
+            else:
+                pubkey, ip = "DRYRUN", "10.164.29.99"
+            self.db.upsert_peer(name, pubkey, ip, timeutil.now_ts())
+            owner_id = normalize_owner_id(name)
+            self.db.bind_user(uid, owner_id, req["display_name"], False)
+            self.db.set_join_status(uid, "approved")
+        except PivpnError as e:
+            self.tg.send_message(chat_id, i18n.t("admin_add_fail", err=str(e)))
+            return
+        self._sender_for(uid).send_message(
+            uid, i18n.t("join_approved", peer=owner_id)
+        )
+        self.tg.send_message(chat_id, i18n.t("join_admin_approved", peer=name))
+        try:
+            user = self.db.get_user(uid)
+            if user:
+                peer = self.db.representative_peer_for_owner(user.peer_name)
+                if peer:
+                    self._send_profile_config(uid, user, peer)
+        except Exception:
+            pass
+
+    def _admin_join_reject(self, chat_id: int, uid: int) -> None:
+        req = self.db.get_join_request(uid)
+        if req is None or req["status"] != "pending":
+            self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
+            return
+        self.db.set_join_status(uid, "rejected")
+        self._sender_for(uid).send_message(uid, i18n.t("join_rejected"))
+        self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))

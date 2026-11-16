@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 # Callback prefixes (keep short — 64-byte limit)
+# Nav v3 (active user): connect / billing / profiles / support
 _CB_BACK = "back"
-_CB_STATUS = "st"
-_CB_CONFIG = "cf"
-_CB_QR = "qr"
-_CB_USAGE = "us"
-_CB_INVOICE = "inv"
+_CB_CONNECT = "cnx"  # اتصال من
+_CB_CONNECT_PEER = "cnx<"  # connection actions for one peer
+_CB_BILLING = "bill"  # مصرف و حساب
+_CB_PAY_HISTORY = "payh"  # سابقه پرداخت
 _CB_SUPPORT = "sup"
 _CB_PROFILES = "prfs"
 _CB_PROFILE_OPEN = "pro<"
-_CB_PROFILE_STATUS = "prs<"
 _CB_PROFILE_USAGE = "pru<"
-_CB_PROFILE_INVOICE = "pri<"
 _CB_PROFILE_CONFIG = "prc<"
 _CB_PROFILE_RENAME = "prr<"
 _CB_PROFILE_QR = "prq<"
@@ -39,6 +37,11 @@ _CB_ADMIN_SEARCH = "a_q"
 _CB_ADMIN_BCAST_OK = "a_bc_ok"
 _CB_ADMIN_BCAST_NO = "a_bc_no"
 _CB_ADMIN_CFG_ONE = "a_c1<"
+_CB_ADMIN_TOOLS_LINKS = "a_tlinks"
+_CB_JOIN_REQ = "join"
+_CB_ADMIN_JOINS = "a_joins"
+_CB_ADMIN_JOIN_OK = "a_jok<"
+_CB_ADMIN_JOIN_NO = "a_jno<"
 
 
 # Conversation states (per chat) for text-input flows.
@@ -54,5 +57,6 @@ class State:
     ADMIN_CAP_VALUE = "cap_val"
     ADMIN_LIST_SEARCH = "list_q"
     ADMIN_ADD_PROFILE_LABEL = "add_pro_label"
+    USER_JOIN_NAME = "join_name"
     # multi-step memory:
     # state_value[chat_id] = {"state": ..., "peer": ..., "amount": ...}

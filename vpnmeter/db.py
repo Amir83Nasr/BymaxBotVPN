@@ -87,6 +87,14 @@ CREATE TABLE IF NOT EXISTS meta (
     key             TEXT PRIMARY KEY,
     value           TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS join_requests (
+    telegram_id     INTEGER PRIMARY KEY,
+    display_name    TEXT,
+    want_name       TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending',
+    requested_at    INTEGER NOT NULL
+);
 """
 
 
@@ -417,6 +425,44 @@ class DB:
         with self._tx() as c:
             cur = c.execute("DELETE FROM ephemeral_links WHERE expires_at < ?", (now,))
             return cur.rowcount or 0
+
+    # ── JOIN REQUESTS (self-service, admin-approved) ─────────
+    def upsert_join_request(
+        self, telegram_id: int, display_name: str | None, want_name: str
+    ) -> None:
+        now = int(time.time())
+        with self._tx() as c:
+            c.execute(
+                """INSERT INTO join_requests(telegram_id, display_name, want_name, status, requested_at)
+                   VALUES(?,?,?,'pending',?)
+                   ON CONFLICT(telegram_id) DO UPDATE SET
+                     display_name=excluded.display_name,
+                     want_name=excluded.want_name,
+                     status='pending',
+                     requested_at=excluded.requested_at""",
+                (telegram_id, display_name, want_name, now),
+            )
+
+    def get_join_request(self, telegram_id: int) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM join_requests WHERE telegram_id=?", (telegram_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_pending_joins(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM join_requests WHERE status='pending' ORDER BY requested_at"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def set_join_status(self, telegram_id: int, status: str) -> None:
+        with self._tx() as c:
+            c.execute(
+                "UPDATE join_requests SET status=? WHERE telegram_id=?",
+                (status, telegram_id),
+            )
 
     # ── USAGE ─────────────────────────────────────────────────
     def record_usage_point(

@@ -59,8 +59,7 @@ class Telegram:
         timeout: int | None = None,
     ) -> dict[str, Any]:
         url = f"{self._base}/{method}"
-        payload = payload or {}
-        payload.setdefault("parse_mode", "Markdown")
+        payload = payload or {}  # ponytail: plain-text sends; add parse_mode only when needed
         t = timeout if timeout is not None else self._connect_timeout
         try:
             r = self._session.post(url, json=payload, timeout=t, proxies=self._proxies)
@@ -128,15 +127,16 @@ class Telegram:
         text: str,
         *,
         reply_markup: dict | None = None,
-        parse_mode: str = "Markdown",
+        parse_mode: str = "",
         disable_web_page_preview: bool = True,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "chat_id": chat_id,
             "text": text,
-            "parse_mode": parse_mode,
             "disable_web_page_preview": disable_web_page_preview,
         }
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
         if reply_markup:
             payload["reply_markup"] = reply_markup
         return self._call("sendMessage", payload, timeout=self._connect_timeout)
@@ -146,7 +146,7 @@ class Telegram:
     ) -> dict[str, Any]:
         files = {"document": (filename, file_bytes, "text/plain")}
         url = f"{self._base}/sendDocument"
-        payload = {"chat_id": chat_id, "caption": caption, "parse_mode": "Markdown"}
+        payload = {"chat_id": chat_id, "caption": caption}
         try:
             r = self._session.post(
                 url,
@@ -166,11 +166,17 @@ class Telegram:
         return data["result"]
 
     def send_photo(
-        self, chat_id: int, photo_bytes: bytes, caption: str = ""
+        self,
+        chat_id: int,
+        photo_bytes: bytes,
+        caption: str = "",
+        reply_markup: dict | None = None,
     ) -> dict[str, Any]:
         files = {"photo": ("qr.png", photo_bytes, "image/png")}
         url = f"{self._base}/sendPhoto"
-        payload = {"chat_id": chat_id, "caption": caption, "parse_mode": "Markdown"}
+        payload: dict[str, Any] = {"chat_id": chat_id, "caption": caption}
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
         try:
             r = self._session.post(
                 url,
@@ -238,6 +244,10 @@ class Soroush(Telegram):
         return super().send_document(abs(chat_id), file_bytes, filename, caption)
 
     def send_photo(
-        self, chat_id: int, photo_bytes: bytes, caption: str = ""
+        self,
+        chat_id: int,
+        photo_bytes: bytes,
+        caption: str = "",
+        reply_markup: dict | None = None,
     ) -> dict[str, Any]:
-        return super().send_photo(abs(chat_id), photo_bytes, caption)
+        return super().send_photo(abs(chat_id), photo_bytes, caption, reply_markup)

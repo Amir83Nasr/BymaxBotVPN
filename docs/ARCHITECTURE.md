@@ -42,7 +42,7 @@ No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All m
 2. Meter tick → `Pivpn.wg_show()` (`wg show all dump`) → join live counters to `peers` by `public_key` → `_safe_delta` per peer → `record_usage_point` + `add_month_delta(period)`.
 3. `_maybe_rollover`: any `months` row with `period < current` and `finalized=0` gets `finalize_period`.
 4. Enforcement (`maybe_block_over_cap`, only if `ENFORCE_PAY_BEFORE_USE=1`): per owner, block on cap breach, else block on lifetime unpaid. Block = `pivpn -off` + `set_peer_blocked(reason)`. Unblock only clears `unpaid`/`cap` reasons, never `admin`.
-5. Billing notice (once per period, `billing_notice_<period>` meta key): users with lifetime usage and `lifetime_due > 0` get one message + pay-confirm button.
+5. Billing notice: on day 1 of the Jalali month (Tehran), once per period (`billing_notice_<period>` meta key). If day 1 was missed (bot down), the first run after it catches up and sends. Users with lifetime usage and `lifetime_due > 0` get one message + pay-confirm button.
 
 ## SQLite schema (`vpnmeter/db.py`)
 
