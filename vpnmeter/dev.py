@@ -5,9 +5,10 @@ the in-memory FakePivpn seeded with demo peers/usage/payments and the DB
 lives in a scratch dir (never the production DB), so nothing real is
 touched: no `pivpn`/`wg` subprocess, no sudo, no `/var/lib/vpn-metering`.
 
-Env still comes from `.env` (BOT_TOKEN, SOROUSH_BOT_TOKEN, *_ADMIN_IDS,
-PROXY_URL). SEED_USERS binds the given raw ids to the demo owners so both
-platforms are usable immediately without invite links:
+Env still comes from `.env` (TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_IDS,
+TELEGRAM_PROXY_URL, SOROUSH_BOT_TOKEN, SOROUSH_ADMIN_IDS). SEED_USERS binds
+the given raw ids to the demo owners so both platforms are usable
+immediately without invite links:
 `SEED_USERS=<raw_id>:dev.alice,<raw_id>:dev.sara` (soroush owners are
 stored negative — see `_SOROUSH_OWNERS`).
 
@@ -91,12 +92,15 @@ def make_dev_bot(cfg: Config) -> tuple[Bot, FakePivpn]:
     for name, pubkey, ip, _crx, _ctx, _prx, _ptx in _DEV_PEERS:
         fake.add_test_peer(name, pubkey, ip, cfg=f"Address = {ip}/32\n")
     bot._reload_peers()
+    # Reused DEV_DIR (two dev processes sharing one DB): seed once.
+    if bot.db.get_meta("dev_seeded") == "1":
+        return bot, fake
     bot.db.bind_user(1, "dev.alice", "ادمین (تلگرام)", True)
     bot.db.bind_user(-300, "dev.bob", "ادمین (سروش)", True)
     # Every configured admin gets a demo owner binding too, so the real
     # admin account can preview the user menu (toggle button in admin
     # menu) instead of being stuck on the admin menu in dev mode.
-    for aid in cfg.admin_ids:
+    for aid in cfg.telegram_admin_ids:
         if not bot.db.get_user(int(aid)):
             bot.db.bind_user(int(aid), "dev.alice", "ادمین (تلگرام)", True)
     for said in cfg.soroush_admin_ids:
@@ -148,25 +152,29 @@ def make_dev_bot(cfg: Config) -> tuple[Bot, FakePivpn]:
         if not raw.isdigit() or not owner:
             continue
         uid = -int(raw) if owner in _SOROUSH_OWNERS else int(raw)
-        is_admin = uid in (1, -300) or abs(uid) in set(cfg.admin_ids) | set(
+        is_admin = uid in (1, -300) or abs(uid) in set(cfg.telegram_admin_ids) | set(
             cfg.soroush_admin_ids
         )
         bot.db.bind_user(uid, owner, f"dev {owner}", is_admin)
+    bot.db.set_meta("dev_seeded", "1")
     return bot, fake
 
 
 def run(cfg: Config) -> int:
-    d = tempfile.mkdtemp(prefix="bymax-dev-")
+    # DEV_DIR lets two dev processes (telegram + soroush) share one scratch
+    # DB; without it every run gets a throwaway dir.
+    d = os.environ.get("DEV_DIR") or tempfile.mkdtemp(prefix="bymax-dev-")
+    os.makedirs(d, exist_ok=True)
     setup_logging(cfg.log_level, os.path.join(d, "errors.log"))
     cfg = Config(
-        bot_token=cfg.bot_token,
-        admin_ids=cfg.admin_ids,
-        proxy_url=cfg.proxy_url,
+        telegram_bot_token=cfg.telegram_bot_token,
+        telegram_admin_ids=cfg.telegram_admin_ids,
+        telegram_proxy_url=cfg.telegram_proxy_url,
         poll_timeout=cfg.poll_timeout,
-        support_handle=cfg.support_handle,
+        telegram_support_handle=cfg.telegram_support_handle,
         data_dir=d,
         db_path=os.path.join(d, "dev.db"),
-        state_path=os.path.join(d, "offset.state"),
+        telegram_state_path=os.path.join(d, "offset.state"),
         soroush_state_path=os.path.join(d, "offset.soroush.state"),
         pivpn_bin=cfg.pivpn_bin,
         wg_bin=cfg.wg_bin,
@@ -183,6 +191,8 @@ def run(cfg: Config) -> int:
         soroush_bot_token=cfg.soroush_bot_token,
         soroush_admin_ids=cfg.soroush_admin_ids,
         soroush_proxy_url=cfg.soroush_proxy_url,
+        platform=cfg.platform,
+        meter_enabled=cfg.meter_enabled,
     )
     bot, _fake = make_dev_bot(cfg)
     log.info("event=dev-mode db=%s", d)

@@ -1,15 +1,21 @@
 # Architecture
 
-Single-process Python bot. One Telegram polling loop + one metering thread. SQLite is the state. PiVPN/WireGuard is the truth for peers and counters.
+Single-process Python bot by default. One Telegram polling loop + one
+metering thread. SQLite is the state. PiVPN/WireGuard is the truth for peers
+and counters. `PLATFORM=telegram|soroush` runs either side as its own process
+(split deployment); the unselected transport is never constructed.
 
 ## Runtime
 
 `python -m vpnmeter` (`vpnmeter/__main__.py`):
 
-- `Bot.start()` (`vpnmeter/bot/core.py`): `getMe` + `setMyCommands`, `_reload_peers()`, spawn `meter` thread, enter `getUpdates` long-poll loop.
+- `Bot.start()` (`vpnmeter/bot/core.py`): `getMe` + `setMyCommands` per
+  selected platform, `_reload_peers()`, spawn `meter` thread when
+  `METER_ENABLED=1`, then run the blocking poll loop (second platform, if
+  any, runs in a daemon thread).
 - `Bot._meter_loop()`: every `METER_INTERVAL_SEC` runs `Meter.tick()`, cap/unpaid enforcement, weekly `usage_points` prune, monthly billing notice, ephemeral cleanup. Sleeps in 1s slices so `stop()` is responsive.
 - `ExecStop=snapshot` (`deploy/vpn-metering.service`): one final `Meter.tick()` before shutdown so deltas are not lost.
-- `getUpdates` offset persisted to `STATE_PATH` (`helpers._load_offset/_save_offset`).
+- `getUpdates` offset persisted to `TELEGRAM_STATE_PATH` (`helpers._load_offset/_save_offset`); Soroush uses `SOROUSH_STATE_PATH`.
 
 ## Layers
 
@@ -80,7 +86,7 @@ due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid_ow
 
 ## Telegram UI
 
-- `getUpdates` long-poll through `PROXY_URL` (gluetun). One runtime dep (`requests`; `segno` only for QR).
+- `getUpdates` long-poll through `TELEGRAM_PROXY_URL` (gluetun); Soroush needs no proxy. One runtime dep (`requests`; `segno` only for QR).
 - Callback data capped at 64 bytes (`tg.btn` enforces). Owner names ride as suffixes (`a_ow<<owner>`); pick lists capped at 50 rows.
 - Text-input flows (`flows.py`) are per-chat `self._state[chat_id]`; non-admin input in an admin state clears state and falls through. There are no user text-input states (join is one tap, payment is one tap).
 - Config delivery: `.conf` as document for the chosen owned peer + QR follow-up (`segno`, `send_photo`) carrying the menu keyboard. Unbound users tap «درخواست عضویت» and wait for admin approval.
@@ -93,6 +99,13 @@ one shared dispatch (`CoreMixin._dispatch_on` swaps `self.tg` per update).
 Soroush ids are stored negative (`_namespaced`), so one `users` row works on
 either platform. Invite = `https://splus.ir/<bot>` + `/start <token>` text
 (`links.build_soroush_invite`) — no deep-link payload exists.
+
+Split deployment: `PLATFORM=telegram` and `PLATFORM=soroush` processes share
+the SQLite DB (WAL, 30s busy timeout) and the sudoers allowlist, but keep
+separate offset files. `METER_ENABLED=1` belongs to exactly one process —
+sampling, cap enforcement and monthly notices live in that thread.
+`_notify()` drops cross-platform messages this process cannot deliver; the
+owning process sends them.
 
 ## Deploy
 

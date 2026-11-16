@@ -12,6 +12,9 @@ import os
 from dataclasses import dataclass
 from typing import Any
 
+# Values accepted by PLATFORM: "all" runs both transports in one process.
+_PLATFORMS = ("all", "telegram", "soroush")
+
 
 def _load_dotenv() -> None:
     # ponytail: minimal KEY=VALUE loader (no quotes nesting/multiline);
@@ -43,6 +46,16 @@ def _env(name: str, default: str) -> str:
     return val if val is not None and val != "" else default
 
 
+def _env_alias(name: str, legacy: str, default: str = "") -> str:
+    """Read the platform-prefixed `name`, falling back to the old `legacy` one.
+
+    The prefixed name always wins; an empty value counts as unset (same
+    rule as `_env`). Kept so existing deployments with the old, unprefixed
+    Telegram variables keep working without edits.
+    """
+    return _env(name, _env(legacy, default))
+
+
 def _env_int(name: str, default: int) -> int:
     raw = os.environ.get(name)
     if raw is None or raw == "":
@@ -65,18 +78,18 @@ def _env_float(name: str, default: float) -> float:
 
 @dataclass(frozen=True)
 class Config:
-    # Telegram
-    bot_token: str
-    admin_ids: tuple[int, ...]
+    # Telegram (primary platform)
+    telegram_bot_token: str
+    telegram_admin_ids: tuple[int, ...]
     # Optional HTTP proxy. Empty => direct.
-    proxy_url: str
-    # Telegram long-polling
+    telegram_proxy_url: str
+    # Telegram long-polling (shared with Soroush)
     poll_timeout: int
-    support_handle: str  # admin Telegram handle shown in the support button
+    telegram_support_handle: str  # admin Telegram handle shown in the support button
     # Paths
     data_dir: str
     db_path: str
-    state_path: str  # getUpdates offset persistence
+    telegram_state_path: str  # getUpdates offset persistence (Telegram)
 
     # pivpn / wg
     pivpn_bin: str
@@ -111,41 +124,81 @@ class Config:
     soroush_proxy_url: str = ""
     soroush_state_path: str = ""
 
+    # Which platform(s) this process serves. "all" = one process with two
+    # poll threads; "telegram"/"soroush" = a single-platform process, where
+    # the other transport is never built (so its token is not required).
+    platform: str = "all"
+    # Run the wg sampling + billing thread in this process. When platforms
+    # run as two services, exactly one of them must keep this on.
+    meter_enabled: bool = True
+
+    @property
+    def platforms(self) -> frozenset[str]:
+        if self.platform == "all":
+            return frozenset({"telegram", "soroush"})
+        return frozenset({self.platform})
+
     @classmethod
     def from_env(cls) -> Config:
         _load_dotenv()
-        token = _env("BOT_TOKEN", "")
-        if not token:
-            raise SystemExit("BOT_TOKEN is required")
-
-        admin_raw = _env("ADMIN_IDS", "")
+        platform = _env("PLATFORM", "all").strip().lower()
+        if platform not in _PLATFORMS:
+            raise SystemExit(
+                f"PLATFORM must be one of {', '.join(_PLATFORMS)}: {platform!r}"
+            )
+        token = _env_alias("TELEGRAM_BOT_TOKEN", "BOT_TOKEN")
+        admin_raw = _env_alias("TELEGRAM_ADMIN_IDS", "ADMIN_IDS")
+        soroush_token = _env("SOROUSH_BOT_TOKEN", "")
         admins: tuple[int, ...] = tuple(
             int(x.strip()) for x in admin_raw.split(",") if x.strip().isdigit()
         )
-        if not admins:
-            raise SystemExit("ADMIN_IDS must contain at least one numeric telegram id")
+        if platform in ("all", "telegram"):
+            if not token:
+                raise SystemExit(
+                    "TELEGRAM_BOT_TOKEN is required (legacy alias: BOT_TOKEN)"
+                )
+            if not admins:
+                raise SystemExit(
+                    "TELEGRAM_ADMIN_IDS must contain at least one numeric telegram id"
+                    " (legacy alias: ADMIN_IDS)"
+                )
+        if platform == "soroush" and not soroush_token:
+            raise SystemExit("SOROUSH_BOT_TOKEN is required when PLATFORM=soroush")
 
         data_dir = _env("DATA_DIR", "/var/lib/vpn-metering")
         soroush_admin_raw = _env("SOROUSH_ADMIN_IDS", "")
+        soroush_admins: tuple[int, ...] = tuple(
+            int(x.strip())
+            for x in soroush_admin_raw.split(",")
+            if x.strip().isdigit()
+        )
+        if platform == "soroush" and not soroush_admins:
+            raise SystemExit("SOROUSH_ADMIN_IDS is required when PLATFORM=soroush")
         return cls(
-            bot_token=token,
-            admin_ids=admins,
-            proxy_url=os.environ.get("PROXY_URL", "http://127.0.0.1:9940"),
-            poll_timeout=_env_int("POLL_TIMEOUT", 50),
-            support_handle=_env("SUPPORT_HANDLE", ""),
-            soroush_bot_token=_env("SOROUSH_BOT_TOKEN", ""),
-            soroush_admin_ids=tuple(
-                int(x.strip())
-                for x in soroush_admin_raw.split(",")
-                if x.strip().isdigit()
+            telegram_bot_token=token,
+            telegram_admin_ids=admins,
+            # Empty is meaningful here: it means "no proxy, direct connection".
+            telegram_proxy_url=os.environ.get(
+                "TELEGRAM_PROXY_URL",
+                os.environ.get("PROXY_URL", "http://127.0.0.1:9940"),
             ),
+            poll_timeout=_env_int("POLL_TIMEOUT", 50),
+            telegram_support_handle=_env_alias(
+                "TELEGRAM_SUPPORT_HANDLE", "SUPPORT_HANDLE"
+            ),
+            soroush_bot_token=soroush_token,
+            soroush_admin_ids=soroush_admins,
             soroush_proxy_url=_env("SOROUSH_PROXY_URL", ""),
             soroush_state_path=_env(
                 "SOROUSH_STATE_PATH", os.path.join(data_dir, "offset.soroush.state")
             ),
             data_dir=data_dir,
             db_path=_env("DB_PATH", os.path.join(data_dir, "vpn_metering.db")),
-            state_path=_env("STATE_PATH", os.path.join(data_dir, "offset.state")),
+            telegram_state_path=_env_alias(
+                "TELEGRAM_STATE_PATH",
+                "STATE_PATH",
+                os.path.join(data_dir, "offset.state"),
+            ),
             pivpn_bin=_env("PIVPN_BIN", "/usr/local/bin/pivpn"),
             wg_bin=_env("WG_BIN", "/usr/bin/wg"),
             configs_dir=_env("CONFIGS_DIR", ""),
@@ -165,6 +218,8 @@ class Config:
             ephemeral_ttl_hours=_env_int("EPHEMERAL_TTL_HOURS", 168),
             brand_logo_path=_env("BRAND_LOGO_PATH", "public/images/logo.png"),
             log_level=_env("LOG_LEVEL", "INFO").upper(),
+            platform=platform,
+            meter_enabled=_env("METER_ENABLED", "1") == "1",
         )
 
 

@@ -31,6 +31,7 @@ class ProfilesMixin:
             self.tg.send_message(chat_id, i18n.t("config_missing") + f"\n{e}")
             return
         sender = self._sender_for(chat_id)
+        assert sender is not None  # chat_id came in on this process's transport
         sender.send_document(
             chat_id,
             cfg_text.encode("utf-8"),

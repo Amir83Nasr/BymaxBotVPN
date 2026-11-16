@@ -155,14 +155,14 @@ class FlowsMixin:
         due = self._debt_breakdown(st["peer"])["due"]
         for u in self.db.list_users_for_owner(st["peer"]):
             try:
-                self._sender_for(u.telegram_id).send_message(
+                self._notify(
                     u.telegram_id,
                     i18n.t(
                         "admin_payment_notice",
                         amount=timeutil.format_toman_fa(amt),
                         due=timeutil.format_toman_fa(due),
                     ),
-                    reply_markup=self._user_menu_kb(),
+                    self._user_menu_kb(),
                 )
             except TelegramError:
                 continue

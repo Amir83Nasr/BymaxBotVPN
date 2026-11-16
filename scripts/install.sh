@@ -44,7 +44,7 @@ fi
 if [[ ! -f "$INSTALL_DIR/.env" ]]; then
   if [[ -f "$INSTALL_DIR/deploy/env.example" ]]; then
     cp "$INSTALL_DIR/deploy/env.example" "$INSTALL_DIR/.env"
-    log "IMPORTANT: edit $INSTALL_DIR/.env (set ADMIN_IDS) then re-run."
+    log "IMPORTANT: edit $INSTALL_DIR/.env (set TELEGRAM_ADMIN_IDS) then re-run."
   fi
 else
   log ".env already exists, preserving"
@@ -57,20 +57,49 @@ sudo chmod 440 /etc/sudoers.d/50-vpn-metering
 sudo visudo -cf /etc/sudoers.d/50-vpn-metering >/dev/null
 
 # 6. systemd unit
+# SPLIT_PLATFORMS=1 installs a second unit for Soroush and pins this one to
+# Telegram, so the two platforms run as two services over one DB.
+SPLIT="${SPLIT_PLATFORMS:-0}"
 log "installing systemd unit"
-sed "s/^# *User=.*/User=$SERVICE_USER/;s/^# *Group=.*/Group=$SERVICE_USER/" "$INSTALL_DIR/deploy/vpn-metering.service" | sudo tee /etc/systemd/system/vpn-metering.service >/dev/null
+unit_sed=(-e "s/^# *User=.*/User=$SERVICE_USER/" -e "s/^# *Group=.*/Group=$SERVICE_USER/")
+if [[ "$SPLIT" == "1" ]]; then
+  log "split mode: vpn-metering.service -> telegram only (+ metering)"
+  unit_sed+=(-e "s|^ExecStart=\(.*\)$|ExecStart=\1 --platform telegram|")
+fi
+sed "${unit_sed[@]}" "$INSTALL_DIR/deploy/vpn-metering.service" \
+  | sudo tee /etc/systemd/system/vpn-metering.service >/dev/null
+if [[ "$SPLIT" == "1" ]]; then
+  sed -e "s/^# *User=.*/User=$SERVICE_USER/" -e "s/^# *Group=.*/Group=$SERVICE_USER/" \
+    "$INSTALL_DIR/deploy/vpn-metering-soroush.service" \
+    | sudo tee /etc/systemd/system/vpn-metering-soroush.service >/dev/null
+fi
 sudo systemctl daemon-reload
 
-# 7. Validate env before enabling
-grep -q '^BOT_TOKEN=[^[:space:]]' "$INSTALL_DIR/.env" || die "BOT_TOKEN missing in $INSTALL_DIR/.env"
-grep -qE '^ADMIN_IDS=[0-9]' "$INSTALL_DIR/.env" || die "ADMIN_IDS missing/invalid in $INSTALL_DIR/.env (must start with a digit)"
+# 7. Validate env before enabling.
+# TELEGRAM_* is canonical; the old unprefixed names are accepted for
+# deployments created before the rename.
+grep -qE '^(TELEGRAM_BOT_TOKEN|BOT_TOKEN)=[^[:space:]]' "$INSTALL_DIR/.env" \
+  || die "TELEGRAM_BOT_TOKEN missing in $INSTALL_DIR/.env"
+grep -qE '^(TELEGRAM_ADMIN_IDS|ADMIN_IDS)=[0-9]' "$INSTALL_DIR/.env" \
+  || die "TELEGRAM_ADMIN_IDS missing/invalid in $INSTALL_DIR/.env (must start with a digit)"
+if [[ "$SPLIT" == "1" ]]; then
+  grep -qE '^SOROUSH_BOT_TOKEN=[^[:space:]]' "$INSTALL_DIR/.env" \
+    || die "SOROUSH_BOT_TOKEN missing in $INSTALL_DIR/.env (required by the split Soroush unit)"
+fi
 
 log "enable + (re)start"
 sudo systemctl enable vpn-metering
 sudo systemctl restart vpn-metering
+if [[ "$SPLIT" == "1" ]]; then
+  sudo systemctl enable vpn-metering-soroush
+  sudo systemctl restart vpn-metering-soroush
+fi
 sleep 2
 if systemctl is-active --quiet vpn-metering; then
   log "✅ service is running. 'sudo journalctl -u vpn-metering -f' to follow."
+  if [[ "$SPLIT" == "1" ]]; then
+    log "✅ split: 'sudo journalctl -u vpn-metering-soroush -f' for the Soroush side."
+  fi
 else
   die "service failed to start. Check: sudo journalctl -u vpn-metering -n 50"
 fi

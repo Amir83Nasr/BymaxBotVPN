@@ -14,14 +14,14 @@ from vpnmeter.links import build_soroush_invite
 
 def _cfg(db_path: str) -> Config:
     return Config(
-        bot_token="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11",
-        admin_ids=(1,),
-        proxy_url="",
+        telegram_bot_token="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11",
+        telegram_admin_ids=(1,),
+        telegram_proxy_url="",
         poll_timeout=1,
-        support_handle="support",
+        telegram_support_handle="support",
         data_dir="/tmp",
         db_path=db_path,
-        state_path="/tmp/s",
+        telegram_state_path="/tmp/s",
         soroush_state_path="/tmp/ss",
         pivpn_bin="/bin/true",
         wg_bin="/bin/true",

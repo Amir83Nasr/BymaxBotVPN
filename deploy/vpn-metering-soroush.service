@@ -1,0 +1,33 @@
+# /etc/systemd/system/vpn-metering-soroush.service
+# Optional split deployment: this unit serves ONLY Soroush Plus, while
+# vpn-metering.service serves Telegram (PLATFORM=telegram in .env) and keeps
+# METER_ENABLED=1 — the wg sampling/billing thread must run in one process.
+#
+# Install manually (or re-run scripts/install.sh with SPLIT_PLATFORMS=1):
+#   sudo cp deploy/vpn-metering-soroush.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now vpn-metering-soroush
+#
+# The CLI flag is used instead of Environment=PLATFORM=soroush because
+# systemd's EnvironmentFile (the .env) overrides Environment=.
+[Unit]
+Description=Bymax Bot VPN: Soroush Plus front-end (no metering)
+After=network-online.target vpn-metering.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Set User/Group to your service user before installation.
+# User=vpnbot
+# Group=vpnbot
+WorkingDirectory=/opt/vpn-metering
+EnvironmentFile=/opt/vpn-metering/.env
+ExecStart=/opt/vpn-metering/.venv/bin/python -m vpnmeter --platform soroush --no-meter
+# No ExecStop snapshot here: this process does not own the metering thread.
+Restart=on-failure
+RestartSec=5s
+# No sandbox options: the audited wrapper needs `sudo -n` and the privilege
+# boundary is /etc/sudoers.d/50-vpn-metering (same user as the main unit).
+
+[Install]
+WantedBy=multi-user.target

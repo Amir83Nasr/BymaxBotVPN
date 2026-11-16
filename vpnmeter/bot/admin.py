@@ -116,9 +116,9 @@ class AdminMixin:
     def _admin_ids_for(self, uid: int) -> list[int]:
         if uid < 0:
             return [-abs(a) for a in self.cfg.soroush_admin_ids] or [
-                -abs(a) for a in self.cfg.admin_ids
+                -abs(a) for a in self.cfg.telegram_admin_ids
             ]
-        return list(self.cfg.admin_ids)
+        return list(self.cfg.telegram_admin_ids)
 
     def _notify_admins_join(
         self, uid: int, name: str, display: str | None
@@ -141,10 +141,10 @@ class AdminMixin:
                         ]
                     ]
                 )
-                self._sender_for(aid).send_message(
+                self._notify(
                     aid,
                     i18n.t("join_admin_row", name=name, user=display or str(uid)),
-                    reply_markup=kb,
+                    kb,
                 )
             except TelegramError:
                 continue
@@ -320,12 +320,12 @@ class AdminMixin:
             name = assert_name(req["want_name"])
         except PivpnError:
             self.db.set_join_status(uid, "rejected")
-            self._sender_for(uid).send_message(uid, i18n.t("join_rejected"))
+            self._notify(uid, i18n.t("join_rejected"))
             self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))
             return
         if self.db.get_peer(name) is not None:
             self.db.set_join_status(uid, "rejected")
-            self._sender_for(uid).send_message(uid, i18n.t("join_rejected"))
+            self._notify(uid, i18n.t("join_rejected"))
             self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))
             return
         try:
@@ -342,9 +342,7 @@ class AdminMixin:
         except PivpnError as e:
             self.tg.send_message(chat_id, i18n.t("admin_add_fail", err=str(e)))
             return
-        self._sender_for(uid).send_message(
-            uid, i18n.t("join_approved", peer=owner_id)
-        )
+        self._notify(uid, i18n.t("join_approved", peer=owner_id))
         self.tg.send_message(chat_id, i18n.t("join_admin_approved", peer=name))
         try:
             user = self.db.get_user(uid)
@@ -361,5 +359,5 @@ class AdminMixin:
             self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
             return
         self.db.set_join_status(uid, "rejected")
-        self._sender_for(uid).send_message(uid, i18n.t("join_rejected"))
+        self._notify(uid, i18n.t("join_rejected"))
         self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))

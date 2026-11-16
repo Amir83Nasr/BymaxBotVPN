@@ -1,7 +1,14 @@
-"""Entry point: `python -m vpnmeter` starts the bot."""
+"""Entry point: `python -m vpnmeter [run|dev|snapshot] [options]`.
+
+Platform selection is env-first (`PLATFORM=all|telegram|soroush`,
+`METER_ENABLED=0|1`) because systemd units already pass env; the CLI flags
+`--platform` and `--no-meter` are shortcuts that seed the same env vars, so
+`make production-soroush` and a hand-typed command behave identically.
+"""
 
 from __future__ import annotations
 
+import argparse
 import os
 import signal
 import sys
@@ -14,18 +21,52 @@ from .meter import Meter
 from .pivpn import Pivpn
 
 
-def main() -> int:
+def _parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="vpnmeter",
+        description="Bymax Bot VPN — Telegram + Soroush Plus metering bot",
+    )
+    parser.add_argument(
+        "command",
+        nargs="?",
+        default="run",
+        choices=("run", "dev", "snapshot"),
+        help="run (default), dev (fake pivpn/scratch DB), snapshot (final tick)",
+    )
+    parser.add_argument(
+        "--platform",
+        choices=("all", "telegram", "soroush"),
+        help="serve one platform only instead of both (overrides PLATFORM)",
+    )
+    parser.add_argument(
+        "--no-meter",
+        action="store_true",
+        help="do not run the wg sampling/billing thread here (METER_ENABLED=0)",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(sys.argv[1:] if argv is None else argv)
+    if args.platform:
+        os.environ["PLATFORM"] = args.platform
+    if args.no_meter:
+        os.environ["METER_ENABLED"] = "0"
+
     cfg = Config.from_env()
-    log = setup_logging(
-        cfg.log_level, os.path.join(cfg.data_dir, "errors.log")
+    log = setup_logging(cfg.log_level, os.path.join(cfg.data_dir, "errors.log"))
+    log.info(
+        "event=boot platforms=%s meter=%s",
+        cfg.platform,
+        "on" if cfg.meter_enabled else "off",
     )
 
-    if len(sys.argv) > 1 and sys.argv[1] == "dev":
+    if args.command == "dev":
         from .dev import run as dev_run
 
         return dev_run(cfg)
 
-    if len(sys.argv) > 1 and sys.argv[1] == "snapshot":
+    if args.command == "snapshot":
         db = DB(cfg.db_path)
         pivpn = Pivpn(cfg.pivpn_bin, cfg.wg_bin, cfg.configs_dir, use_sudo=True)
         try:

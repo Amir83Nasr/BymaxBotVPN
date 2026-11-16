@@ -13,6 +13,9 @@ Type=simple
 # Group=vpnbot
 WorkingDirectory=/opt/vpn-metering
 EnvironmentFile=/opt/vpn-metering/.env
+# Serve both platforms in this process by default. For a split deployment
+# (see deploy/vpn-metering-soroush.service) set PLATFORM=telegram in .env
+# or start with `--platform telegram`; keep METER_ENABLED=1 here.
 ExecStart=/opt/vpn-metering/.venv/bin/python -m vpnmeter
 ExecStop=/opt/vpn-metering/.venv/bin/python -m vpnmeter snapshot
 Restart=on-failure

@@ -93,16 +93,43 @@ class CoreMixin:
             configs_dir=cfg.configs_dir,
             use_sudo=not dry_run_pivpn,
         )
-        self.tg = Telegram(cfg.bot_token, cfg.proxy_url, poll_timeout=cfg.poll_timeout)
-        # Optional second platform. Same handlers, swapped sender per update.
-        self.soroush: Soroush | None = (
+        # Platform selection: a split deployment runs PLATFORM=telegram and
+        # PLATFORM=soroush as two processes sharing one SQLite DB. The
+        # unselected transport is never built, so its token is not needed.
+        # `self.tg` is the "current sender" every handler renders with; with
+        # only Soroush selected it aliases the Soroush transport (same Bot
+        # API shape), and `_dispatch_on` still swaps it per update.
+        wanted = cfg.platforms
+        telegram: Telegram | None = (
+            Telegram(
+                cfg.telegram_bot_token,
+                cfg.telegram_proxy_url,
+                poll_timeout=cfg.poll_timeout,
+            )
+            if "telegram" in wanted and cfg.telegram_bot_token
+            else None
+        )
+        soroush: Soroush | None = (
             Soroush(
                 cfg.soroush_bot_token,
                 cfg.soroush_proxy_url,
                 poll_timeout=cfg.poll_timeout,
             )
-            if cfg.soroush_bot_token
+            if "soroush" in wanted and cfg.soroush_bot_token
             else None
+        )
+        if telegram is None and soroush is None:
+            raise SystemExit(
+                "no platform to run: PLATFORM="
+                f"{cfg.platform} and SOROUSH_BOT_TOKEN is"
+                f"{' set' if cfg.soroush_bot_token else ' empty'}"
+            )
+        self.tg = telegram or soroush
+        self.soroush = soroush
+        self._platforms = frozenset(
+            name
+            for name, transport in (("telegram", telegram), ("soroush", soroush))
+            if transport is not None
         )
         self._soroush_offset = (
             self._load_offset_from(cfg.soroush_state_path) if self.soroush else 0
@@ -111,7 +138,7 @@ class CoreMixin:
         self._send_lock = threading.Lock()
         self.meter = Meter(self.db, self.pivpn)
         self._state: dict[int, dict[str, Any]] = {}
-        self._offset_path = cfg.state_path
+        self._offset_path = cfg.telegram_state_path
         self._offset = self._load_offset()
         self._bot_username = ""
         self._stop = threading.Event()
@@ -129,12 +156,28 @@ class CoreMixin:
     def _is_admin(self, platform: str, raw_id: int) -> bool:
         if platform == "soroush":
             return raw_id in self.cfg.soroush_admin_ids
-        return raw_id in self.cfg.admin_ids
+        return raw_id in self.cfg.telegram_admin_ids
 
-    def _sender_for(self, uid: int) -> Telegram:
-        if uid < 0 and self.soroush is not None:
+    def _sender_for(self, uid: int) -> Telegram | None:
+        """Transport that can reach `uid`, or None if this process can't.
+
+        A split deployment builds only its own transport, so a notice aimed
+        at the other platform (say a monthly billing notice for a Soroush
+        user, from the Telegram process) is undeliverable here — the process
+        that serves that platform sends it.
+        """
+        if uid < 0:
             return self.soroush
-        return self.tg
+        return self.tg if "telegram" in self._platforms else None
+
+    def _notify(self, uid: int, text: str, reply_markup: Any = None) -> bool:
+        """Send to `uid` if this process can reach it; True when delivered."""
+        sender = self._sender_for(uid)
+        if sender is None:
+            log.debug("event=notify-skipped uid=%s reason=no-transport", uid)
+            return False
+        sender.send_message(uid, text, reply_markup=reply_markup)
+        return True
 
     def _dispatch_on(self, platform: str, update: dict[str, Any]) -> None:
         sender = self.soroush if platform == "soroush" else self.tg
@@ -147,7 +190,42 @@ class CoreMixin:
     # ── LIFECYCLE ─────────────────────────────────────────────
 
     def start(self) -> None:
-        telegram_ok = True
+        telegram_ok = "telegram" in self._platforms and self._start_telegram()
+        soroush_ok = "soroush" in self._platforms and self._start_soroush()
+        if not telegram_ok and not soroush_ok:
+            raise SystemExit("no platform came online (check token/proxy)")
+        log.info(
+            "event=bot-start platforms=%s meter=%s",
+            ",".join(sorted(self._platforms)),
+            "on" if self.cfg.meter_enabled else "off",
+        )
+        # initial sync of peers from pivpn (both platforms share the DB)
+        self._reload_peers()
+        # background metering thread — keep it on exactly one process when
+        # the platforms run as two services (METER_ENABLED=0 on the other)
+        if self.cfg.meter_enabled:
+            threading.Thread(
+                target=self._meter_loop, daemon=True, name="meter"
+            ).start()
+        else:
+            log.info("event=meter-disabled reason=METER_ENABLED=0")
+        # one blocking poll loop on this thread, the other in a worker
+        if telegram_ok and soroush_ok:
+            threading.Thread(
+                target=self._poll_loop,
+                args=("soroush",),
+                daemon=True,
+                name="poll-soroush",
+            ).start()
+            self._poll_loop("telegram")
+        elif telegram_ok:
+            self._poll_loop("telegram")
+        else:
+            self._poll_loop("soroush")
+        log.info("event=bot-stopped")
+
+    def _start_telegram(self) -> bool:
+        """Register the Telegram command list; False if it is unusable."""
         try:
             me = self.tg.me()
             self._bot_username = me.get("username", "")
@@ -156,43 +234,33 @@ class CoreMixin:
                 self.tg.set_my_commands(_BOT_COMMANDS)
             except TelegramError as e:
                 log.warning("event=commands-error platform=telegram err=%s", e)
+            return True
         except TelegramError as e:
             log.warning("event=getme-error platform=telegram err=%s", e)
-            if self.soroush is None:
+            if "soroush" not in self._platforms:
                 raise
-            telegram_ok = False
-        # initial sync of peers from pivpn
-        self._reload_peers()
-        # background metering thread
-        threading.Thread(target=self._meter_loop, daemon=True, name="meter").start()
-        if self.soroush is not None:
+            return False
+
+    def _start_soroush(self) -> bool:
+        """Register the Soroush command list; False if it is unusable."""
+        assert self.soroush is not None
+        try:
+            sme = self.soroush.me()
+            self._soroush_username = sme.get("username", "")
+            log.info(
+                "event=bot-online platform=soroush user=@%s",
+                self._soroush_username,
+            )
             try:
-                sme = self.soroush.me()
-                self._soroush_username = sme.get("username", "")
-                log.info(
-                    "event=bot-online platform=soroush user=@%s",
-                    self._soroush_username,
-                )
-                try:
-                    self.soroush.set_my_commands(_BOT_COMMANDS)
-                except TelegramError as e:
-                    log.warning("event=commands-error platform=soroush err=%s", e)
+                self.soroush.set_my_commands(_BOT_COMMANDS)
             except TelegramError as e:
-                log.warning("event=getme-error platform=soroush err=%s", e)
-            if telegram_ok:
-                threading.Thread(
-                    target=self._poll_loop,
-                    args=("soroush",),
-                    daemon=True,
-                    name="poll-soroush",
-                ).start()
-        # main poll loop (telegram, on this thread)
-        if telegram_ok:
-            self._poll_loop("telegram")
-        elif self.soroush is not None:
-            log.info("event=telegram-disabled polling=soroush")
-            self._poll_loop("soroush")
-        log.info("event=bot-stopped")
+                log.warning("event=commands-error platform=soroush err=%s", e)
+            return True
+        except TelegramError as e:
+            log.warning("event=getme-error platform=soroush err=%s", e)
+            if "telegram" not in self._platforms:
+                raise
+            return False
 
     def _poll_loop(self, platform: str) -> None:
         sender = self.soroush if platform == "soroush" else self.tg
@@ -328,10 +396,8 @@ class CoreMixin:
                 )
                 for u in users:
                     try:
-                        self._sender_for(u.telegram_id).send_message(
-                            u.telegram_id, text, reply_markup=kb
-                        )
-                        sent += 1
+                        if self._notify(u.telegram_id, text, kb):
+                            sent += 1
                     except TelegramError as e:
                         log.warning(
                             "event=billing-notice-error user=%s err=%s",

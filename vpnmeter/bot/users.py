@@ -115,7 +115,7 @@ class UserMixin:
         lines.append(i18n.t("debt_note"))
         lines.append("")
         lines.append(
-            i18n.t("home_support", handle="@" + self.cfg.support_handle)
+            i18n.t("home_support", handle="@" + self.cfg.telegram_support_handle)
         )
         return "\n".join(lines)
 

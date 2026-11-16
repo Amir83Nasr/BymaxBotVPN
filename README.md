@@ -92,18 +92,54 @@ The installer is idempotent. It will:
 1. Create `/var/lib/vpn-metering` (SQLite home).
 2. Sync code to `/opt/vpn-metering`, run `uv sync` (`requests` + `segno`).
 3. Install the sudoers allowlist and systemd unit.
-4. Create `/opt/vpn-metering/.env` on first run
-   (edit `ADMIN_IDS` then re-run).
-5. Enable + start `vpn-metering.service`.
+4. Create `/opt/vpn-metering/.env` on first run from
+   `deploy/env.example` (edit `TELEGRAM_ADMIN_IDS` then re-run).
+5. Enable + start `vpn-metering.service` (both platforms).
+6. With `SPLIT_PLATFORMS=1 ./scripts/install.sh`, also install the
+   `vpn-metering-soroush.service` front-end and pin the main unit to Telegram.
 
 Logs: `sudo journalctl -u vpn-metering -f`.
+
+## Running Telegram and Soroush separately
+
+By default one process serves both platforms. To run them as two services
+(sharing one SQLite DB and one sudoers allowlist):
+
+```bash
+# .env holds both tokens; PLATFORM/METER_ENABLED in it are safe defaults
+SPLIT_PLATFORMS=1 ./scripts/install.sh
+```
+
+The installer pins `vpn-metering.service` to `--platform telegram` (it keeps
+the metering thread) and installs `vpn-metering-soroush.service` with
+`--platform soroush --no-meter`. Keep `METER_ENABLED=1` in exactly one
+process: wg sampling, cap enforcement and monthly notices all live in that
+thread, and running it twice would double-send notices. Offsets live in
+separate files (`TELEGRAM_STATE_PATH`, `SOROUSH_STATE_PATH`), so the two
+pollers don't collide. Notices aimed at a platform this process does not
+serve are skipped here and sent by the process that does serve it.
+
+CLI shortcuts for ad-hoc runs / local checks:
+
+```bash
+uv run python -m vpnmeter --platform telegram
+uv run python -m vpnmeter --platform soroush --no-meter
+```
 
 ## Local development
 
 ```bash
-make dev         # dev bot with hot reload: real Telegram, fake pivpn + scratch DB
-make production  # production bot: real pivpn/wg, reads .env
+make dev                # both platforms, hot reload, fake pivpn + scratch DB
+make dev-telegram       # Telegram only (shared .devdata DB, metering on)
+make dev-soroush        # Soroush only (shared .devdata DB, no metering)
+make production         # both platforms, real pivpn/wg, reads .env
+make production-telegram
+make production-soroush
 ```
+
+`make dev-telegram` and `make dev-soroush` point `DEV_DIR` at `.devdata/`
+(git-ignored) so both processes see the same seeded users/peers. Plain
+`make dev` keeps using a fresh throwaway dir.
 
 Or without make:
 
@@ -127,19 +163,36 @@ Demo seed (`python -m vpnmeter dev`, `SEED_USERS=<raw_id>:<owner>`):
 
 ## Configuration (env)
 
-See the env table below (no `env.example` ships yet — create `/opt/vpn-metering/.env` by hand). Key vars:
+`deploy/env.example` is the canonical, fully annotated example — copy it to
+`.env` next to the code. Platform-specific variables are prefixed with the
+platform they belong to (`TELEGRAM_*`, `SOROUSH_*`); unprefixed variables are
+shared by both platforms. The legacy unprefixed Telegram names (`BOT_TOKEN`,
+`ADMIN_IDS`, `PROXY_URL`, `SUPPORT_HANDLE`, `STATE_PATH`) are still read as
+fallbacks, so an existing `.env` keeps working — the prefixed name wins when
+both are set.
 
 | Var                        | Default                    | Meaning                                                 |
 | -------------------------- | -------------------------- | ------------------------------------------------------- |
-| `BOT_TOKEN`              | —                         | Telegram bot token (required)                           |
-| `ADMIN_IDS`              | —                         | Comma-separated numeric Telegram IDs (required)         |
-| `PROXY_URL`              | empty                      | Optional HTTP proxy                                     |
+| `PLATFORM`               | `all`                    | `all`, `telegram` or `soroush` — what this process polls |
+| `METER_ENABLED`          | `1`                      | Run the wg/billing thread here (one process only)       |
+| `TELEGRAM_BOT_TOKEN`     | —                         | Telegram bot token (required for `all`/`telegram`)      |
+| `TELEGRAM_ADMIN_IDS`     | —                         | Telegram admin IDs (required for `all`/`telegram`)      |
+| `TELEGRAM_PROXY_URL`     | `http://127.0.0.1:9940`  | Optional HTTP proxy for Telegram only (empty = direct)  |
+| `TELEGRAM_SUPPORT_HANDLE`| empty                      | Support handle shown to users (without `@`)             |
+| `SOROUSH_BOT_TOKEN`      | empty                      | Soroush Plus token (required for `soroush`)             |
+| `SOROUSH_ADMIN_IDS`      | empty                      | Soroush admin IDs (required for `soroush`)              |
+| `SOROUSH_PROXY_URL`      | empty                      | Optional Soroush proxy (not filtered, usually empty)    |
+| `POLL_TIMEOUT`           | `50`                     | Long-poll timeout in seconds (both platforms)           |
 | `PRICE_PER_GB_TOMAN`     | `10000`                  | Per-GiB price                                           |
 | `BILLING_DAY`            | `1`                      | Cycle rollover day (1..28)                              |
 | `ENFORCE_PAY_BEFORE_USE` | `0`                      | Auto-disable users with lifetime dues                   |
 | `CAP_DEFAULT_GB`         | `0`                      | Default cap (0 = unlimited)                             |
 | `METER_INTERVAL_SEC`     | `60`                     | wg sampling cadence                                     |
 | `EPHEMERAL_TTL_HOURS`    | `168`                    | Start-link validity                                     |
+| `DATA_DIR`               | `/var/lib/vpn-metering`  | SQLite + offset state home                              |
+| `DB_PATH`                | `$DATA_DIR/vpn_metering.db` | SQLite database                                       |
+| `TELEGRAM_STATE_PATH`    | `$DATA_DIR/offset.state` | Telegram `getUpdates` offset                            |
+| `SOROUSH_STATE_PATH`     | `$DATA_DIR/offset.soroush.state` | Soroush offset                                   |
 | `BRAND_LOGO_PATH`        | `public/images/logo.png` | Logo photo sent with /start welcome (empty = text only) |
 
 Brand assets live in `public/` (`icons/` SVG + `images/` PNG: logo, icon, banner).

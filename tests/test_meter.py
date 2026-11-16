@@ -25,14 +25,14 @@ def tmpdb():
 @pytest.fixture
 def cfg():
     return Config(
-        bot_token="x:abc",
-        admin_ids=(1,),
-        proxy_url="",
+        telegram_bot_token="x:abc",
+        telegram_admin_ids=(1,),
+        telegram_proxy_url="",
         poll_timeout=1,
-        support_handle="support",
+        telegram_support_handle="support",
         data_dir="/tmp",
         db_path="/tmp/x.db",
-        state_path="/tmp/s",
+        telegram_state_path="/tmp/s",
         pivpn_bin="/bin/true",
         wg_bin="/bin/true",
         configs_dir="/tmp",
