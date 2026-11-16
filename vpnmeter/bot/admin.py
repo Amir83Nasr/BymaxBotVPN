@@ -162,12 +162,10 @@ class AdminMixin:
         # blocked first, then highest debt, then highest usage
         scored.sort(key=lambda r: (not r[2], -r[0], -r[1]))
         rows = []
-        for _due, _total_bytes, blocked, name in scored[:20]:
+        for _due, _total_bytes, blocked, name in scored:
             icon = "🔴" if blocked else "👤"
             label = f"      {icon}    {name}      "
             rows.append([self.tg.btn(label, _CB_ADMIN_OWNER + name[:50])])
-        if len(scored) > 20:
-            rows.append([self.tg.btn("…", _CB_ADMIN_LIST)])
         rows.append([self.tg.btn(i18n.t("back"), _CB_ADMIN)])
         self.tg.send_message(
             chat_id,
