@@ -100,13 +100,13 @@ def test_dev_seeding_is_idempotent_for_shared_dev_dir():
         soroush_state_path=os.path.join(d, "offset.so"),
     )
     first, _ = make_dev_bot(cfg)
-    usage = first.db.lifetime_usage("dev-alice")
+    usage = first.db.lifetime_usage("dev.ali")
     first.db.close()
 
     second, _ = make_dev_bot(cfg)
     try:
         assert second.db.get_meta("dev_seeded") == "1"
-        assert second.db.lifetime_usage("dev-alice") == usage
+        assert second.db.lifetime_usage("dev.ali") == usage
     finally:
         second.db.close()
 

@@ -9,18 +9,21 @@ Env still comes from `.env` (TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_IDS,
 TELEGRAM_PROXY_URL, SOROUSH_BOT_TOKEN, SOROUSH_ADMIN_IDS). SEED_USERS binds
 the given raw ids to demo peers (1:1 account=config) so both platforms are
 usable immediately without invite links:
-`SEED_USERS=<raw_id>:dev-alice,<raw_id>:dev-sara` (soroush peers are
-stored negative — see `_SOROUSH_PEERS`).
+`SEED_USERS=<raw_id>:dev.ali,<raw_id>:dev.sara` (soroush peers are stored
+negative — see `_SOROUSH_PEERS`).
 
-Demo dataset (covers every UI path, one account = one config):
+Demo dataset (10 users, one account = one config):
 
-- dev-alice: high usage, capped (10G), partial payment, renamed label.
-- dev-bob: unlimited, partial payment (soroush + telegram).
-- dev-karim: heavy user over cap (20G), auto-blocked (cap), unpaid.
-- dev-mina: brand-new, zero usage.
-- dev-omid: settled in full (due == 0), capped (30G), two months history.
-- dev-sara: capped (15G), partial payment (soroush).
-- dev-reza: admin-blocked.
+- dev.ali: capped (10G), partial payment, renamed label.
+- dev.amir: unlimited, partial payment (soroush).
+- dev.sara: capped (15G), partial payment (soroush).
+- dev.mina: brand-new, zero usage.
+- dev.omid: settled in full (due == 0), capped (30G).
+- dev.reza: admin-blocked.
+- dev.nima: over cap (20G), auto-blocked (cap), unpaid.
+- dev.hadi: active, some usage.
+- dev.tara: active, some usage.
+- dev.aria: active, some usage.
 """
 
 from __future__ import annotations
@@ -43,37 +46,43 @@ _MB = 1024**2
 
 # (peer, pubkey, ip, cur_rx, cur_tx, prev_rx, prev_tx)
 _DEV_PEERS: tuple[tuple[str, str, str, int, int, int, int], ...] = (
-    ("dev-alice", "K1", "10.164.29.10", int(2.5 * _GB), 1 * _GB, 3 * _GB, int(1.2 * _GB)),
-    ("dev-bob", "K2", "10.164.29.11", int(2.5 * _GB), 1 * _GB, int(1.5 * _GB), int(0.5 * _GB)),
-    ("dev-karim", "K3", "10.164.29.12", 18 * _GB, 6 * _GB, 10 * _GB, 4 * _GB),
-    ("dev-mina", "K4", "10.164.29.13", 0, 0, 0, 0),
-    ("dev-omid", "K5", "10.164.29.14", 3 * _GB, 1 * _GB, 2 * _GB, 1 * _GB),
-    ("dev-sara", "K6", "10.164.29.15", int(1.2 * _GB), int(0.4 * _GB), int(0.8 * _GB), int(0.2 * _GB)),
-    ("dev-reza", "K7", "10.164.29.16", int(0.6 * _GB), int(0.2 * _GB), int(0.4 * _GB), int(0.1 * _GB)),
+    ("dev.ali", "K1", "10.164.29.10", int(2.5 * _GB), 1 * _GB, 3 * _GB, int(1.2 * _GB)),
+    ("dev.amir", "K2", "10.164.29.11", int(2.5 * _GB), 1 * _GB, int(1.5 * _GB), int(0.5 * _GB)),
+    ("dev.sara", "K3", "10.164.29.12", int(1.2 * _GB), int(0.4 * _GB), int(0.8 * _GB), int(0.2 * _GB)),
+    ("dev.mina", "K4", "10.164.29.13", 0, 0, 0, 0),
+    ("dev.omid", "K5", "10.164.29.14", 3 * _GB, 1 * _GB, 2 * _GB, 1 * _GB),
+    ("dev.reza", "K6", "10.164.29.15", int(0.6 * _GB), int(0.2 * _GB), int(0.4 * _GB), int(0.1 * _GB)),
+    ("dev.nima", "K7", "10.164.29.16", 18 * _GB, 6 * _GB, 10 * _GB, 4 * _GB),
+    ("dev.hadi", "K8", "10.164.29.17", int(1.1 * _GB), int(0.3 * _GB), int(0.6 * _GB), int(0.2 * _GB)),
+    ("dev.tara", "K9", "10.164.29.18", int(0.9 * _GB), int(0.2 * _GB), int(0.5 * _GB), int(0.1 * _GB)),
+    ("dev.aria", "K10", "10.164.29.19", int(0.7 * _GB), int(0.2 * _GB), int(0.4 * _GB), int(0.1 * _GB)),
 )
 
 # peer -> cap GB (0 = unlimited, omitted = unlimited)
 _DEV_CAPS: dict[str, int] = {
-    "dev-alice": 10,
-    "dev-karim": 20,
-    "dev-omid": 30,
-    "dev-sara": 15,
+    "dev.ali": 10,
+    "dev.sara": 15,
+    "dev.omid": 30,
+    "dev.nima": 20,
 }
 
 # (telegram_id, peer, display). Negative = soroush namespace.
 _DEV_USERS: tuple[tuple[int, str, str], ...] = (
-    (100, "dev-alice", "آلیس (تلگرام)"),
-    (-200, "dev-bob", "باب (سروش)"),
-    (101, "dev-karim", "کریم"),
-    (102, "dev-mina", "مینا (تازه‌وارد)"),
-    (103, "dev-omid", "امید"),
-    (-201, "dev-sara", "سارا (سروش)"),
-    (105, "dev-reza", "رضا"),
+    (100, "dev.ali", "علی (تلگرام)"),
+    (-200, "dev.amir", "امیر (سروش)"),
+    (-201, "dev.sara", "سارا (سروش)"),
+    (101, "dev.mina", "مینا (تازه‌وارد)"),
+    (102, "dev.omid", "امید"),
+    (103, "dev.reza", "رضا"),
+    (104, "dev.nima", "نیما"),
+    (105, "dev.hadi", "هادی"),
+    (106, "dev.tara", "تارا"),
+    (107, "dev.aria", "آریا"),
 )
 
 # Peers reached over soroush (stored negative). SEED_USERS raw ids for
 # these peers are negated the same way the platform namespace does.
-_SOROUSH_PEERS = frozenset({"dev-bob", "dev-sara"})
+_SOROUSH_PEERS = frozenset({"dev.amir", "dev.sara"})
 
 
 def make_dev_bot(cfg: Config) -> tuple[Bot, FakePivpn]:
@@ -90,16 +99,16 @@ def make_dev_bot(cfg: Config) -> tuple[Bot, FakePivpn]:
     # Reused DEV_DIR (two dev processes sharing one DB): seed once.
     if bot.db.get_meta("dev_seeded") == "1":
         return bot, fake
-    bot.db.bind_user(1, "dev-alice", "ادمین (تلگرام)", True)
-    bot.db.bind_user(-300, "dev-bob", "ادمین (سروش)", True)
+    bot.db.bind_user(1, "dev.ali", "ادمین (تلگرام)", True)
+    bot.db.bind_user(-300, "dev.amir", "ادمین (سروش)", True)
     # Every configured admin gets a demo peer binding too, so the real admin
     # account can preview the user menu in dev mode.
     for aid in cfg.telegram_admin_ids:
         if not bot.db.get_user(int(aid)):
-            bot.db.bind_user(int(aid), "dev-alice", "ادمین (تلگرام)", True)
+            bot.db.bind_user(int(aid), "dev.ali", "ادمین (تلگرام)", True)
     for said in cfg.soroush_admin_ids:
         if not bot.db.get_user(-abs(int(said))):
-            bot.db.bind_user(-abs(int(said)), "dev-bob", "ادمین (سروش)", True)
+            bot.db.bind_user(-abs(int(said)), "dev.amir", "ادمین (سروش)", True)
     for uid, peer_name, display in _DEV_USERS:
         if not bot.db.get_user(uid):
             bot.db.bind_user(uid, peer_name, display, False)
@@ -114,31 +123,31 @@ def make_dev_bot(cfg: Config) -> tuple[Bot, FakePivpn]:
             fake.set_counters(name, crx, ctx)
     for peer_name, cap in _DEV_CAPS.items():
         bot.db.set_cap(peer_name, period, cap)
-    # Payment states: partial (bob/alice/sara), settled-in-full (omid),
-    # none (karim/mina/reza — karim owes, mina is new, reza blocked).
-    bot.db.add_payment("dev-bob", period, 10_000, 1, 1, "dev partial")
-    bot.db.add_payment("dev-alice", period, 20_000, 2, 1, "dev partial")
-    bot.db.add_payment("dev-sara", period, 10_000, 1, 1, "dev partial")
-    omid_rx, omid_tx = bot.db.lifetime_usage("dev-omid")
+    # Payment states: partial (ali/amir/sara), settled-in-full (omid),
+    # none (nima owes, mina new, reza blocked, others active).
+    bot.db.add_payment("dev.ali", period, 20_000, 2, 1, "dev partial")
+    bot.db.add_payment("dev.amir", period, 10_000, 1, 1, "dev partial")
+    bot.db.add_payment("dev.sara", period, 10_000, 1, 1, "dev partial")
+    omid_rx, omid_tx = bot.db.lifetime_usage("dev.omid")
     omid_gb = (omid_rx + omid_tx + _GB - 1) // _GB
     bot.db.add_payment(
-        "dev-omid", prev, omid_gb * cfg.price_per_gb_toman // 2, omid_gb // 2, 1, "dev settled"
+        "dev.omid", prev, omid_gb * cfg.price_per_gb_toman // 2, omid_gb // 2, 1, "dev settled"
     )
     bot.db.add_payment(
-        "dev-omid",
+        "dev.omid",
         period,
         omid_gb * cfg.price_per_gb_toman - omid_gb * cfg.price_per_gb_toman // 2,
         omid_gb - omid_gb // 2,
         1,
         "dev settled",
     )
-    # Block states: karim over cap (auto), reza by admin (manual).
-    fake.disable("dev-karim")
-    bot.db.set_peer_blocked("dev-karim", True, "cap")
-    fake.disable("dev-reza")
-    bot.db.set_peer_blocked("dev-reza", True, "admin")
+    # Block states: nima over cap (auto), reza by admin (manual).
+    fake.disable("dev.nima")
+    bot.db.set_peer_blocked("dev.nima", True, "cap")
+    fake.disable("dev.reza")
+    bot.db.set_peer_blocked("dev.reza", True, "admin")
     # Renamed profile label (rename flow result).
-    bot.db.set_peer_display_name("dev-alice", "گوشی آلیس")
+    bot.db.set_peer_display_name("dev.ali", "گوشی علی")
     for chunk in os.environ.get("SEED_USERS", "").split(","):
         raw, _, peer_name = chunk.partition(":")
         raw, peer_name = raw.strip(), peer_name.strip()

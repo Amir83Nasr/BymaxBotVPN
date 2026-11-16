@@ -125,22 +125,25 @@ def test_soroush_start_token_binds_user():
 def test_dev_seed_binds_platform_peers():
     import os
 
-    os.environ["SEED_USERS"] = "111:dev-alice,222:dev-bob"
+    os.environ["SEED_USERS"] = "111:dev.ali,222:dev.amir"
     try:
         from vpnmeter.dev import make_dev_bot
 
         d = tempfile.mkdtemp()
         bot, fake = make_dev_bot(_cfg(os.path.join(d, "t.db")))
-        assert bot.db.get_user(111).peer_name == "dev-alice"
-        assert bot.db.get_user(-222).peer_name == "dev-bob"
+        assert bot.db.get_user(111).peer_name == "dev.ali"
+        assert bot.db.get_user(-222).peer_name == "dev.amir"
         assert [p.name for p in fake.list_peers()] == [
-            "dev-alice",
-            "dev-bob",
-            "dev-karim",
-            "dev-mina",
-            "dev-omid",
-            "dev-sara",
-            "dev-reza",
+            "dev.ali",
+            "dev.amir",
+            "dev.sara",
+            "dev.mina",
+            "dev.omid",
+            "dev.reza",
+            "dev.nima",
+            "dev.hadi",
+            "dev.tara",
+            "dev.aria",
         ]
     finally:
         del os.environ["SEED_USERS"]
