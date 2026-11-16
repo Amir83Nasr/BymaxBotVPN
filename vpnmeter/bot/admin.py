@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+
 from .. import i18n, timeutil
 from ..links import build_link, build_soroush_invite, make_token
 from ..pivpn import PivpnError
@@ -16,7 +18,6 @@ from .callbacks import (
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
     _CB_ADMIN_PAY_OWNER,
-    _CB_ADMIN_RENAME_OWNER,
     _CB_BACK,
     State,
 )
@@ -77,22 +78,42 @@ class AdminMixin:
                 )
             ]
         ]
-        peer = self.db.get_peer(peer_name)
-        display = (peer.display_name or peer.name) if peer else peer_name
-        self.tg.send_message(
-            chat_id,
-            i18n.with_header(
+        if "\n/start " in link:
+            web_url, start_cmd = link.split("\n", 1)
+            url_block = (
+                f'<a href="{html.escape(web_url, quote=True)}">'
+                f"{html.escape(web_url)}</a>\n<code>{html.escape(start_cmd)}</code>"
+            )
+            text = i18n.with_header(
+                i18n.t(
+                    "admin_link_msg_text",
+                    url=url_block,
+                    owner=html.escape(peer_name),
+                    price=timeutil.format_toman_fa(self.cfg.price_per_gb_toman),
+                    ttl=ttl,
+                )
+            )
+            self.tg.send_message(
+                chat_id,
+                text,
+                parse_mode="HTML",
+                reply_markup=self.tg.keyboard(rows),
+            )
+        else:
+            text = i18n.with_header(
                 i18n.t(
                     "admin_link_msg_text",
                     url=link,
                     owner=peer_name,
-                    profiles=display,
                     price=timeutil.format_toman_fa(self.cfg.price_per_gb_toman),
                     ttl=ttl,
                 )
-            ),
-            reply_markup=self.tg.keyboard(rows),
-        )
+            )
+            self.tg.send_message(
+                chat_id,
+                text,
+                reply_markup=self.tg.keyboard(rows),
+            )
         return True
 
     def _admin_link_revoke(self, chat_id: int, peer_name: str) -> None:
@@ -109,7 +130,6 @@ class AdminMixin:
                 )
             ],
             [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + peer_name[:50])],
-            [self.tg.btn(i18n.t("back"), _CB_ADMIN)],
         ]
         self.tg.send_message(chat_id, text, reply_markup=self.tg.keyboard(nav_rows))
 
@@ -201,11 +221,9 @@ class AdminMixin:
         else:
             due_line = i18n.t("billing_settled")
 
-        display = peer.display_name or peer.name
         lines = [
             f"👤 حساب: {peer.name}",
             f"📌 وضعیت: {status}",
-            f"⚙️ کانفیگ: {display}",
             "",
             i18n.t("billing_month", period=timeutil.period_label_fa(period)),
             i18n.t(
@@ -241,12 +259,6 @@ class AdminMixin:
                         i18n.t("admin_op_block"), _CB_ADMIN_BLOCK_OWNER + peer_name[:50]
                     ),
                 ],
-                [
-                    self.tg.btn(
-                        i18n.t("admin_op_rename"),
-                        _CB_ADMIN_RENAME_OWNER + peer_name[:50],
-                    )
-                ],
                 [self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)],
             ]
         )
@@ -260,7 +272,6 @@ class AdminMixin:
             return
         nav_rows = [
             [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + peer_name[:50])],
-            [self.tg.btn(i18n.t("back"), _CB_ADMIN)],
         ]
         self._send_link_bundle(chat_id, peer_name, nav_rows)
 
@@ -308,19 +319,6 @@ class AdminMixin:
             self._admin_owner_detail(chat_id, peer_name)
         except PivpnError as e:
             self.tg.send_message(chat_id, f"{e}")
-
-    def _admin_rename_ask(self, chat_id: int, peer_name: str) -> None:
-        peer = self.db.get_peer(peer_name)
-        if peer is None:
-            self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
-            return
-        self._state[chat_id] = {"state": State.ADMIN_RENAME, "peer": peer_name}
-        current = peer.display_name or peer.name
-        self.tg.send_message(
-            chat_id,
-            i18n.t("admin_prompt_rename", peer=peer_name, current=current),
-            reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
-        )
 
     def _admin_joins_list(self, chat_id: int) -> None:
         pending = self.db.list_pending_joins()
