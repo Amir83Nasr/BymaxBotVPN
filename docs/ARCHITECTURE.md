@@ -52,12 +52,12 @@ No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All m
 
 ## SQLite schema (`vpnmeter/db.py`)
 
-- `peers(name, owner_id, public_key, allowed_ip, created_at, disabled, display_name, blocked_reason)` — synced from `pivpn -l` via `_reload_peers()`; `owner_id` derived by `owners.owner_id_for_peer`.
-- `users(telegram_id, peer_name=owner_id, display_name, bound_at, is_admin)` — one account binds to one owner via ephemeral token or join approval.
+- `peers(name, owner_id, public_key, allowed_ip, created_at, disabled, display_name, blocked_reason)` — synced from `pivpn -l` via `_reload_peers()`; each peer is exactly one account/config (1:1). `owner_id` is a legacy column kept equal to `name`.
+- `users(telegram_id, peer_name, display_name, bound_at, is_admin)` — one Telegram account binds to exactly one peer/config via ephemeral token or join approval.
 - `join_requests(telegram_id, display_name, want_name, status, requested_at)` — self-service request; name derived from sender id, admin approves/rejects.
 - `usage_points(peer_name, ts, rx_bytes, tx_bytes)` — raw cumulative samples, audit only. Pruned weekly, keeps 7 days + latest per peer (`prune_usage_points` rebuilds table).
-- `months(peer_name, period, rx_bytes, tx_bytes, cap_gb, finalized)` — metered deltas, the billing truth.
-- `payments(peer_name, period, amount_toman, gb_paid, note, recorded_by, recorded_at)` — admin or self-confirm records; owner totals joined via `peers.owner_id`.
+- `months(peer_name, period, rx_bytes, tx_bytes, cap_gb, finalized)` — metered deltas, the billing truth (per peer).
+- `payments(peer_name, period, amount_toman, gb_paid, note, recorded_by, recorded_at)` — admin or self-confirm records (per peer).
 - `ephemeral_links(token, peer_name, created_at, expires_at, used)` — single-use, TTL'd (`EPHEMERAL_TTL_HOURS`), nightly `cleanup_expired_ephemeral`.
 - `meta(key, value)` — meter health (`last_meter_*`), prune cursor, billing-notice sent flags.
 
@@ -66,14 +66,14 @@ No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All m
 One `ceil()` over lifetime bytes, no per-month rounding (`helpers._debt_breakdown`, which `_lifetime_due` delegates to):
 
 ```text
-due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid_owner_all
+due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid_all
 ```
 
 `helpers._account_report` turns the breakdown into one shared report used by the account view and the monthly notice: month, monthly usage, monthly cost, a separator, total cost = month cost + carried-over cost, payments, then current debt and last payment. Home and admin detail use the same breakdown. Self-confirm (`payments._pay_confirm`) records one balancing payment of `due` against the oldest unpaid period, then `_unblock_if_settled`; the reply shows the new balance. Admin-recorded payments notify the user with the updated balance. `meter.billing_due_toman` is the per-row variant (gross only, payments subtracted at call site).
 
-## Owner grouping (`owners.py`)
+## Account model
 
-`a.ayyouman-m1`, `a.ayyouman-m2` → one `owner_id` (`a.ayyouman`). Device suffix stripped by `_DEVICE_SUFFIX_RE`, separators normalized to `.`. Status/account/caps/payments aggregate at owner level; the config picker drills into a single peer when an owner has several. `representative_peer_for_owner` anchors owner-level payments to the first peer row.
+Each WireGuard peer/config is exactly one account (1:1). There is no device-profile grouping: status, cap, usage, payments, and Telegram binding are all per peer/config. Legacy DBs that previously grouped profiles under an owner are migrated by rebinding each Telegram user to that owner's representative peer (first by name) while leaving other peers as separate, unbound accounts with their own history.
 
 ## PiVPN wrapper (`pivpn.py`)
 

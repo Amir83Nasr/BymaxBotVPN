@@ -379,19 +379,19 @@ class CoreMixin:
             log.info("event=billing-notice-catchup period=%s", period)
         sent = 0
         try:
-            for owner_id in self.db.list_owner_ids():
-                all_rx, all_tx = self.db.owner_lifetime_usage(owner_id)
-                debt = self._debt_breakdown(owner_id)
+            for peer in self.db.list_peers():
+                all_rx, all_tx = self.db.lifetime_usage(peer.name)
+                debt = self._debt_breakdown(peer.name)
                 if all_rx + all_tx <= 0 or debt["due"] <= 0:
                     continue
-                users = self.db.list_users_for_owner(owner_id)
+                users = self.db.list_users_for_peer(peer.name)
                 if not users:
                     continue
                 text = i18n.with_header(
                     "\n".join(
                         [
                             i18n.t("monthly_notice_title"),
-                            *self._account_report(owner_id),
+                            *self._account_report(peer.name),
                             "",
                             i18n.t("monthly_notice_cta"),
                         ]
@@ -478,14 +478,14 @@ class CoreMixin:
                 + " "
                 + (from_user.get("last_name") or "")
             )
-            owner_id, reason = self.db.claim_ephemeral(
+            peer_name, reason = self.db.claim_ephemeral(
                 payload, tg_id, display.strip(), is_admin
             )
-            if owner_id is None:
+            if peer_name is None:
                 key = "link_used" if reason == "used" else "link_expired"
                 self.tg.send_message(chat_id, i18n.t(key))
                 return
-            self.tg.send_message(chat_id, i18n.t("link_bound", peer=owner_id))
+            self.tg.send_message(chat_id, i18n.t("link_bound", peer=peer_name))
             self._show_menu(chat_id, from_user)
             return
         # no payload

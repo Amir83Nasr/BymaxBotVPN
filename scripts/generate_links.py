@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate one ephemeral Telegram start link per owner account."""
+"""Generate one ephemeral Telegram start link per peer/config account."""
 
 from __future__ import annotations
 
@@ -30,23 +30,20 @@ def main() -> int:
     db = DB(cfg.db_path)
     ttl = args.ttl_hours or cfg.ephemeral_ttl_hours
     bot_username = (
-        args.bot_username or Telegram(cfg.bot_token, cfg.proxy_url).me()["username"]
+        args.bot_username
+        or Telegram(cfg.telegram_bot_token, cfg.telegram_proxy_url).me()["username"]
     )
     rows: list[dict[str, str]] = []
-    for owner_id in db.list_owner_ids():
-        representative = db.representative_peer_for_owner(owner_id)
-        if representative is None:
-            continue
+    for peer in db.list_peers():
         token = make_token()
-        db.create_ephemeral(token, representative, ttl)
-        peers = db.list_peers_for_owner(owner_id)
-        profiles = " ".join(peer.name for peer in peers)
+        db.create_ephemeral(token, peer.name, ttl)
         link = build_link(bot_username, token)
-        message = _message(owner_id, profiles, link, ttl, cfg.price_per_gb_toman)
+        display = peer.display_name or peer.name
+        message = _message(peer.name, display, link, ttl, cfg.price_per_gb_toman)
         rows.append(
             {
-                "owner_id": owner_id,
-                "profiles": profiles,
+                "peer": peer.name,
+                "profile": display,
                 "link": link,
                 "message": message,
             }
@@ -58,13 +55,13 @@ def main() -> int:
         os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
         with open(out, "w", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(
-                handle, fieldnames=["owner_id", "profiles", "link", "message"]
+                handle, fieldnames=["peer", "profile", "link", "message"]
             )
             writer.writeheader()
             writer.writerows(rows)
     else:
         writer = csv.DictWriter(
-            sys.stdout, fieldnames=["owner_id", "profiles", "link", "message"]
+            sys.stdout, fieldnames=["peer", "profile", "link", "message"]
         )
         writer.writeheader()
         writer.writerows(rows)
@@ -72,7 +69,7 @@ def main() -> int:
         os.makedirs(os.path.dirname(args.messages_out) or ".", exist_ok=True)
         with open(args.messages_out, "w", encoding="utf-8") as handle:
             for row in rows:
-                handle.write(f"===== {row['owner_id']} =====\n")
+                handle.write(f"===== {row['peer']} =====\n")
                 handle.write(row["message"])
                 handle.write("\n\n")
     print(f"generated={len(rows)} ttl_hours={ttl}", file=sys.stderr)
@@ -80,15 +77,15 @@ def main() -> int:
 
 
 def _message(
-    owner_id: str, profiles: str, link: str, ttl_hours: int, price_per_gb: int
+    peer_name: str, profile: str, link: str, ttl_hours: int, price_per_gb: int
 ) -> str:
     return (
         "سلام.\n"
         "این لینک اختصاصی مدیریت VPN شماست:\n"
         f"{link}\n\n"
-        "با باز کردن لینک، ربات تلگرام وضعیت مصرف، صورت‌حساب و کانفیگ‌های شما را نشان می‌دهد.\n"
-        f"حساب: {owner_id}\n"
-        f"پروفایل‌ها: {profiles}\n"
+        "با باز کردن لینک، ربات تلگرام وضعیت مصرف، صورت‌حساب و کانفیگ شما را نشان می‌دهد.\n"
+        f"حساب: {peer_name}\n"
+        f"کانفیگ: {profile}\n"
         f"تعرفه فعلی: هر گیگ {price_per_gb:,} تومان\n"
         f"اعتبار لینک: {ttl_hours} ساعت\n"
         "لطفا این لینک را برای شخص دیگری نفرستید."

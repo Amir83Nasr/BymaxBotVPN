@@ -54,26 +54,26 @@ class HelpersMixin:
         self._notify_admins_join(from_id, want, display)
 
     # ── HELPERS ───────────────────────────────────────────────
-    def _period_due(self, owner_id: str, period: str) -> int:
-        rx, tx, _cap = self.db.get_owner_month_total(owner_id, period)
+    def _period_due(self, peer_name: str, period: str) -> int:
+        rx, tx, _cap = self.db.get_peer_month_total(peer_name, period)
         gb = (rx + tx + 1024**3 - 1) // (1024**3)
         gross = gb * self.cfg.price_per_gb_toman
-        paid = self.db.total_paid_owner(owner_id, period)
+        paid = self.db.total_paid(peer_name, period)
         return max(0, gross - paid)
 
-    def _debt_breakdown(self, owner_id: str) -> dict:
+    def _debt_breakdown(self, peer_name: str) -> dict:
         """One source of truth: monthly / carried-over cost, payments, due."""
-        rx, tx = self.db.owner_lifetime_usage(owner_id)
+        rx, tx = self.db.lifetime_usage(peer_name)
         gb = (rx + tx + 1024**3 - 1) // (1024**3)
         price = max(1, self.cfg.price_per_gb_toman)
         gross = gb * price
-        cur_rx, cur_tx, _cap = self.db.get_owner_month_total(
-            owner_id, timeutil.current_period()
+        cur_rx, cur_tx, _cap = self.db.get_peer_month_total(
+            peer_name, timeutil.current_period()
         )
         month_gb = (cur_rx + cur_tx + 1024**3 - 1) // (1024**3)
         month_gross = month_gb * price
-        paid = self.db.total_paid_owner_all(owner_id)
-        payments = self.db.list_owner_payments(owner_id)
+        paid = self.db.total_paid_all(peer_name)
+        payments = self.db.list_payments(peer_name)
         return {
             "due": max(0, gross - paid),
             "gb": gb,
@@ -86,9 +86,9 @@ class HelpersMixin:
             "last": payments[0] if payments else None,
         }
 
-    def _account_report(self, owner_id: str) -> list[str]:
+    def _account_report(self, peer_name: str) -> list[str]:
         """Shared account report: current month, due, and current rate."""
-        debt = self._debt_breakdown(owner_id)
+        debt = self._debt_breakdown(peer_name)
         lines = [
             i18n.t(
                 "billing_month", period=timeutil.period_label_fa(timeutil.current_period())
@@ -117,49 +117,45 @@ class HelpersMixin:
         )
         return lines
 
-    def _lifetime_due(self, owner_id: str, *, include_current: bool = True) -> int:
+    def _lifetime_due(self, peer_name: str, *, include_current: bool = True) -> int:
         """All-time unpaid amount. One ceil() over lifetime bytes (no per-month rounding)."""
-        return self._debt_breakdown(owner_id)["due"]
+        return self._debt_breakdown(peer_name)["due"]
 
-    def _oldest_unpaid_period(self, owner_id: str) -> str | None:
-        if self._lifetime_due(owner_id) <= 0:
+    def _oldest_unpaid_period(self, peer_name: str) -> str | None:
+        if self._lifetime_due(peer_name) <= 0:
             return None
-        months = self.db.list_owner_months(owner_id)
-        return min((m[0] for m in months), default=None)
+        months = self.db.list_months(peer_name)
+        return min((m.period for m in months), default=None)
 
     def _peer_due(self, peer_name: str, period: str) -> int:
         """Compatibility alias: lifetime unpaid amount (includes the given period)."""
         return self._lifetime_due(peer_name)
 
-    def _unblock_if_settled(self, owner_id: str) -> int:
-        """Re-enable peers that were auto-blocked once the owner's debt is paid.
+    def _unblock_if_settled(self, peer_name: str) -> int:
+        """Re-enable a peer auto-blocked for unpaid/cap once settled.
 
         Only touches peers whose blocked_reason is 'unpaid' or 'cap' (auto),
         never 'admin'-blocked peers.
         """
-        lifetime_due = self._lifetime_due(owner_id)
+        peer = self.db.get_peer(peer_name)
+        if peer is None or not peer.disabled or peer.blocked_reason not in ("unpaid", "cap"):
+            return 0
+        lifetime_due = self._lifetime_due(peer_name)
         period = timeutil.current_period()
-        rx, tx, cap_gb = self.db.get_owner_month_total(owner_id, period)
+        rx, tx, cap_gb = self.db.get_peer_month_total(peer_name, period)
         over_cap = cap_gb > 0 and (rx + tx) / (1024**3) >= cap_gb
-        reenabled = 0
-        for peer in self.db.list_peers_for_owner(owner_id):
-            if not peer.disabled or peer.blocked_reason not in ("unpaid", "cap"):
-                continue
-            if peer.blocked_reason == "unpaid" and lifetime_due > 0:
-                continue
-            if peer.blocked_reason == "cap" and over_cap:
-                continue
-            try:
-                self.pivpn.enable(peer.name)
-                self.db.set_peer_blocked(peer.name, False, "")
-                reenabled += 1
-            except PivpnError as e:
-                log.warning("event=reenable-error peer=%s err=%s", peer.name, e)
-        if reenabled:
-            log.info(
-                "event=peers-reenabled count=%d owner=%s", reenabled, owner_id
-            )
-        return reenabled
+        if peer.blocked_reason == "unpaid" and lifetime_due > 0:
+            return 0
+        if peer.blocked_reason == "cap" and over_cap:
+            return 0
+        try:
+            self.pivpn.enable(peer.name)
+            self.db.set_peer_blocked(peer.name, False, "")
+            log.info("event=peers-reenabled count=1 peer=%s", peer_name)
+            return 1
+        except PivpnError as e:
+            log.warning("event=reenable-error peer=%s err=%s", peer.name, e)
+            return 0
 
     def _reload_peers(self) -> int:
         """Sync peers table from pivpn -l (idempotent)."""

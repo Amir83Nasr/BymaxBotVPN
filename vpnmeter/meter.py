@@ -131,30 +131,25 @@ class Meter:
             return 0
         blocked = 0
         period = timeutil.current_period()
-        for owner_id in self._db.list_owner_ids():
-            if _is_block_exempt(owner_id, cfg):
+        for peer in self._db.list_peers():
+            if _is_block_exempt(peer.name, cfg):
                 continue
             # 1) hard cap on current period
-            rx, tx, cap_gb = self._db.get_owner_month_total(owner_id, period)
+            rx, tx, cap_gb = self._db.get_peer_month_total(peer.name, period)
             if cap_gb > 0:
                 used = (rx + tx) / (1024**3)
                 if used >= cap_gb:
-                    blocked += self._enforce_block_owner(owner_id, "cap")
+                    if self._enforce_block(peer.name, "cap"):
+                        blocked += 1
                     continue
-            # 2) any lifetime unpaid amount (all months, not just the previous one)
-            all_rx, all_tx = self._db.owner_lifetime_usage(owner_id)
+            # 2) any lifetime unpaid amount
+            all_rx, all_tx = self._db.lifetime_usage(peer.name)
             if all_rx + all_tx > 0:
                 gb = (all_rx + all_tx + 1024**3 - 1) // (1024**3)
                 gross = gb * cfg.price_per_gb_toman
-                if gross > self._db.total_paid_owner_all(owner_id):
-                    blocked += self._enforce_block_owner(owner_id, "unpaid")
-        return blocked
-
-    def _enforce_block_owner(self, owner_id: str, reason: str) -> int:
-        blocked = 0
-        for peer in self._db.list_peers_for_owner(owner_id):
-            if self._enforce_block(peer.name, reason):
-                blocked += 1
+                if gross > self._db.total_paid_all(peer.name):
+                    if self._enforce_block(peer.name, "unpaid"):
+                        blocked += 1
         return blocked
 
     def _enforce_block(self, peer_name: str, reason: str) -> bool:

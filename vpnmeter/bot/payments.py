@@ -23,17 +23,18 @@ class PaymentsMixin:
             self.tg.send_message(chat_id, i18n.t("pay_already_settled"))
             return
         try:
-            debt = self._debt_breakdown(user.peer_name)
-            self.db.add_owner_payment(
-                user.peer_name,
+            peer_name = user.peer_name
+            debt = self._debt_breakdown(peer_name)
+            self.db.add_payment(
+                peer_name,
                 period,
                 due,
                 debt["gb"],
                 user.telegram_id,
                 i18n.t("pay_self_note"),
             )
-            self._unblock_if_settled(user.peer_name)
-            after = self._debt_breakdown(user.peer_name)
+            self._unblock_if_settled(peer_name)
+            after = self._debt_breakdown(peer_name)
             last = after["last"]
             self.tg.send_message(
                 chat_id,
@@ -45,5 +46,5 @@ class PaymentsMixin:
                 reply_markup=self._user_menu_kb(),
             )
         except Exception:
-            log.exception("event=pay-confirm-error owner=%s", user.peer_name)
+            log.exception("event=pay-confirm-error peer=%s", user.peer_name)
             self.tg.send_message(chat_id, i18n.t("error"))

@@ -44,29 +44,17 @@ def test_display_name_and_blocked_reason_roundtrip():
     db.close()
 
 
-def test_owner_payments_aggregation():
-    db = _db()
-    db.upsert_peer("alice-m1", "KA", "10.1.1.2", 1)
-    db.upsert_peer("alice-m2", "KB", "10.1.1.3", 1)
-    db.add_payment("alice-m1", "2026-09", 5000, 1, 1)
-    db.add_payment("alice-m2", "2026-09", 15000, 2, 1)
-    rows = db.list_owner_payments("alice", "2026-09")
-    assert len(rows) == 2
-    assert sum(r["amount_toman"] for r in rows) == 20000
-    assert db.total_paid_owner("alice", "2026-09") == 20000
-    db.close()
-
-
-def test_lifetime_usage_and_paid():
+def test_payments_and_usage_are_per_peer():
     db = _db()
     db.upsert_peer("alice-m1", "KA", "10.1.1.2", 1)
     db.upsert_peer("alice-m2", "KB", "10.1.1.3", 1)
     db.add_month_delta("alice-m1", "2026-07", 1024**3, 0)
     db.add_month_delta("alice-m2", "2026-08", 0, 1024**3)
-    rx, tx = db.owner_lifetime_usage("alice")
-    assert rx == 1024**3 and tx == 1024**3
-    assert db.owner_lifetime_usage("alice", "2026-08") == (1024**3, 0)
-    db.add_owner_payment("alice", "2026-07", 5000, 1, 1)
-    db.add_owner_payment("alice", "2026-08", 15000, 2, 1)
-    assert db.total_paid_owner_all("alice") == 20000
+    assert db.lifetime_usage("alice-m1") == (1024**3, 0)
+    assert db.lifetime_usage("alice-m2") == (0, 1024**3)
+    assert db.lifetime_usage("alice-m1", "2026-08") == (1024**3, 0)
+    db.add_payment("alice-m1", "2026-07", 5000, 1, 1)
+    db.add_payment("alice-m1", "2026-08", 15000, 2, 1)
+    assert db.total_paid_all("alice-m1") == 20000
+    assert db.total_paid_all("alice-m2") == 0
     db.close()

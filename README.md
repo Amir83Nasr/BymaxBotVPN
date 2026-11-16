@@ -149,17 +149,17 @@ uv sync && uv run pytest -q
 
 Tests are fully offline (fakes for pivpn/wg, temp SQLite).
 
-Demo seed (`python -m vpnmeter dev`, `SEED_USERS=<raw_id>:<owner>`):
+Demo seed (`python -m vpnmeter dev`, `SEED_USERS=<raw_id>:<peer>`):
 
-| Owner         | Profiles | Scenario                                            |
-| ------------- | -------- | --------------------------------------------------- |
-| `dev.alice` | 3        | high usage, cap 10G, partial payment, renamed label |
-| `dev.bob`   | 1        | unlimited, partial payment (soroush + telegram)     |
-| `dev.karim` | 2        | heavy user over cap 20G, auto-blocked, unpaid       |
-| `dev.mina`  | 1        | brand-new, zero usage                               |
-| `dev.omid`  | 1        | settled in full, cap 30G                            |
-| `dev.sara`  | 2        | cap 15G, partial payment (soroush)                  |
-| `dev.reza`  | 1        | admin-blocked                                       |
+| Peer         | Scenario                                            |
+| ------------ | --------------------------------------------------- |
+| `dev-alice`  | high usage, cap 10G, partial payment, renamed label |
+| `dev-bob`    | unlimited, partial payment (soroush + telegram)     |
+| `dev-karim`  | heavy user over cap 20G, auto-blocked, unpaid       |
+| `dev-mina`   | brand-new, zero usage                               |
+| `dev-omid`   | settled in full, cap 30G                            |
+| `dev-sara`   | cap 15G, partial payment (soroush)                  |
+| `dev-reza`   | admin-blocked                                       |
 
 ## Configuration (env)
 

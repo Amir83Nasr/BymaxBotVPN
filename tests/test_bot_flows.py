@@ -1,4 +1,4 @@
-"""Bot flow tests: profile isolation, self-confirm payment, monthly notices."""
+"""Bot flow tests: config isolation, self-confirm payment, monthly notices."""
 
 from __future__ import annotations
 
@@ -75,14 +75,13 @@ def _bot():
     bot._bot_username = "example_bot"
     bot.pivpn = FakePivpn()
     bot.pivpn.add_test_peer(
-        "amir.nasr-m1", "K1", "10.164.29.10", cfg="Address = 10.164.29.10/32\n"
+        "amir.nasr", "K1", "10.164.29.10", cfg="Address = 10.164.29.10/32\n"
     )
     bot.pivpn.add_test_peer(
-        "amir.nasr-m2", "K2", "10.164.29.11", cfg="Address = 10.164.29.11/32\n"
+        "other", "K2", "10.164.29.11", cfg="Address = 10.164.29.11/32\n"
     )
-    bot.db.upsert_peer("amir.nasr-m1", "K1", "10.164.29.10", 1)
-    bot.db.upsert_peer("amir.nasr-m2", "K2", "10.164.29.11", 1)
-    bot.db.upsert_peer("other-m1", "K3", "10.164.29.20", 1)
+    bot.db.upsert_peer("amir.nasr", "K1", "10.164.29.10", 1)
+    bot.db.upsert_peer("other", "K2", "10.164.29.11", 1)
     bot.db.bind_user(100, "amir.nasr", "امیرحسین", False)
     bot.tg = _TG()
     return bot
@@ -95,9 +94,9 @@ def test_user_menu_has_two_buttons():
     assert [b["callback_data"] for row in rows for b in row] == ["cnx", "bill"]
 
 
-def test_cross_owner_config_is_blocked():
+def test_cross_account_config_is_blocked():
     bot = _bot()
-    bot._send_profile_config(100, bot.db.get_user(100), "other-m1")
+    bot._send_profile_config(100, bot.db.get_user(100), "other")
     assert "وصل نیست" in bot.tg.messages[-1][1]
     assert bot.tg.documents == []
 
@@ -106,9 +105,9 @@ def test_self_confirm_payment_zeroes_debt_in_one_step():
     bot = _bot()
     user = bot.db.get_user(100)
     prev = timeutil.previous_period(timeutil.current_period())
-    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr", prev, 1024**3, 0)
     bot._pay_confirm(100, user)
-    assert bot.db.total_paid_owner("amir.nasr", prev) == 10_000
+    assert bot.db.total_paid("amir.nasr", prev) == 10_000
     assert bot._peer_due("amir.nasr", prev) == 0
 
 
@@ -123,8 +122,8 @@ def test_user_home_menu_is_compact_like_admin():
 def test_billing_report_shows_month_due_and_rate():
     bot = _bot()
     prev = timeutil.previous_period(timeutil.current_period())
-    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
-    bot.db.add_month_delta("amir.nasr-m1", timeutil.current_period(), 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr", prev, 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr", timeutil.current_period(), 1024**3, 0)
     bot._show_billing(100, bot.db.get_user(100))
     text = bot.tg.messages[-1][1]
     assert "📊 مصرف و حساب" in text
@@ -142,7 +141,7 @@ def test_payment_confirmation_shows_new_balance():
     bot = _bot()
     user = bot.db.get_user(100)
     prev = timeutil.previous_period(timeutil.current_period())
-    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr", prev, 1024**3, 0)
     bot._pay_confirm(100, user)
     text = bot.tg.messages[-1][1]
     assert "بدهی فعلی: ۰ تومان" in text
@@ -195,7 +194,7 @@ def test_monthly_notice_sends_on_day1_once_per_period(monkeypatch):
     start, _ = timeutil.period_bounds("1405-01")
     next_start, _ = timeutil.period_bounds("1405-02")
     bot.db.add_month_delta(
-        "amir.nasr-m1", timeutil.previous_period("1405-01"), 1024**3, 0
+        "amir.nasr", timeutil.previous_period("1405-01"), 1024**3, 0
     )
 
     # day 1: fires once, no duplicate on later ticks
@@ -222,7 +221,7 @@ def test_monthly_notice_catches_up_when_day1_missed(monkeypatch):
     bot = _bot()
     start, _ = timeutil.period_bounds("1405-01")
     bot.db.add_month_delta(
-        "amir.nasr-m1", timeutil.previous_period("1405-01"), 1024**3, 0
+        "amir.nasr", timeutil.previous_period("1405-01"), 1024**3, 0
     )
     # bot was down on day 1, first run on day 3 → sends anyway, then holds
     monkeypatch.setattr(timeutil, "now_ts", lambda: start + 2 * 86400)
@@ -270,10 +269,11 @@ def test_admin_pay_single_shot_autogb():
     bot = _bot()
     st = {"state": "pay_amt", "peer": "amir.nasr", "admin_id": 1}
     from vpnmeter.bot.callbacks import State
+
     st["state"] = State.ADMIN_PAY_AMOUNT
     bot._state_pay_amount(1, st, "25000")
-    assert bot.db.total_paid_owner_all("amir.nasr") == 25000
-    pays = bot.db.list_owner_payments("amir.nasr")
+    assert bot.db.total_paid_all("amir.nasr") == 25000
+    pays = bot.db.list_payments("amir.nasr")
     assert pays[0]["gb_paid"] == 3  # ceil(25000/10000)
 
 
@@ -282,11 +282,11 @@ def test_lifetime_due_counts_all_months():
     prev = timeutil.previous_period(timeutil.current_period())
     prev2 = timeutil.previous_period(prev)
     # two months, 1 GiB each => lifetime 2 GiB => 20,000 T
-    bot.db.add_month_delta("amir.nasr-m1", prev2, 1024**3, 0)
-    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr", prev2, 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr", prev, 1024**3, 0)
     assert bot._lifetime_due("amir.nasr") == 20_000
     # one 10,000 payment should leave lifetime due at 10,000
-    bot.db.add_owner_payment("amir.nasr", prev, 10_000, 1, 1)
+    bot.db.add_payment("amir.nasr", prev, 10_000, 1, 1)
     assert bot._lifetime_due("amir.nasr") == 10_000
     # oldest unpaid period returned
     assert bot._oldest_unpaid_period("amir.nasr") == prev2
@@ -314,7 +314,7 @@ def test_add_user_steps_have_cancel_and_accept_persian_digits():
 
     bot._handle_message(_msg(1, "۵۰"))
     assert bot.db.get_peer("new.user") is not None
-    _rx, _tx, cap = bot.db.get_owner_month_total("new.user", timeutil.current_period())
+    _rx, _tx, cap = bot.db.get_peer_month_total("new.user", timeutil.current_period())
     assert cap == 50
     assert 1 not in bot._state
 
@@ -335,7 +335,7 @@ def test_add_user_rejects_duplicate_name_and_keeps_state():
 
     bot = _bot()
     bot._begin_add_user(1)
-    bot._handle_message(_msg(1, "amir.nasr-m1"))
+    bot._handle_message(_msg(1, "amir.nasr"))
     assert bot._state[1]["state"] == State.ADMIN_ADD_NAME
     assert "از قبل وجود دارد" in bot.tg.messages[-1][1]
     # existing peer is untouched and no cap step was entered
@@ -363,17 +363,18 @@ def test_add_user_delivers_link_and_customer_ready_text():
     assert "a_ow<new.user" in codes
 
 
-def test_admin_link_text_separates_multiple_profiles():
+def test_admin_link_text_shows_single_config():
     bot = _bot()
     bot._admin_link_issue(1, "amir.nasr")
     text = next(t for _, t in bot.tg.messages if "لینک اختصاصی" in t)
-    assert "amir.nasr-m1، amir.nasr-m2" in text
+    assert "amir.nasr" in text
+    assert "کانفیگ" in text
 
 
 def test_admin_link_uses_soroush_invite_for_soroush_chats():
     bot = _bot()
     bot._soroush_username = "bymax_soroush"
-    bot._send_link_bundle(-1, "amir.nasr", "amir.nasr-m1", [])
+    bot._send_link_bundle(-1, "amir.nasr", [])
     texts = [text for _, text in bot.tg.messages]
     assert any("https://splus.ir/bymax_soroush" in t for t in texts)
     assert all("t.me" not in t for t in texts)
@@ -382,13 +383,13 @@ def test_admin_link_uses_soroush_invite_for_soroush_chats():
 def test_admin_link_without_bot_username_warns_instead_of_dead_link():
     bot = _bot()
     bot._bot_username = ""
-    bot._send_link_bundle(1, "amir.nasr", "amir.nasr-m1", [])
+    bot._send_link_bundle(1, "amir.nasr", [])
     assert "نام کاربری ربات" in bot.tg.messages[-1][1]
 
 
 def test_start_with_used_link_says_used_not_expired():
     bot = _bot()
-    bot.db.create_ephemeral("tok", "amir.nasr-m1", 1)
+    bot.db.create_ephemeral("tok", "amir.nasr", 1)
     bot._handle_start(500, {"id": 500, "first_name": "New"}, "tok")
     bot._handle_start(501, {"id": 501, "first_name": "Second"}, "tok")
     assert "قبلاً استفاده شده" in bot.tg.messages[-1][1]
@@ -408,7 +409,7 @@ def test_admin_link_message_offers_revoke():
 
 def test_admin_revoke_invalidates_unused_links_and_offers_new_one():
     bot = _bot()
-    bot.db.create_ephemeral("old-token", "amir.nasr-m1", 1)
+    bot.db.create_ephemeral("old-token", "amir.nasr", 1)
     bot._handle_callback(
         {
             "id": "cb1",

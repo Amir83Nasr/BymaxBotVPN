@@ -78,9 +78,9 @@ def _bot() -> Bot:
     bot._bot_username = "example_bot"
     bot._soroush_username = "example_soroush"
     bot.pivpn = FakePivpn()
-    bot.pivpn.add_test_peer("dev-bob-m1", "K3", "10.164.29.12")
-    bot.db.upsert_peer("dev-bob-m1", "K3", "10.164.29.12", 1)
-    bot.db.bind_user(-200, "dev.bob", "باب", False)
+    bot.pivpn.add_test_peer("dev-bob", "K3", "10.164.29.12")
+    bot.db.upsert_peer("dev-bob", "K3", "10.164.29.12", 1)
+    bot.db.bind_user(-200, "dev-bob", "باب", False)
     bot.tg = _TG()
     bot.soroush = _TG()
     return bot
@@ -115,36 +115,32 @@ def test_soroush_admin_gets_admin_menu():
 
 def test_soroush_start_token_binds_user():
     bot = _bot()
-    bot.db.create_ephemeral("srtok", "dev-bob-m1", 24)
+    bot.db.create_ephemeral("srtok", "dev-bob", 24)
     bot._dispatch_on("soroush", _upd(777, "/start srtok"))
     user = bot.db.get_user(-777)
     assert user is not None
-    assert user.peer_name == "dev.bob"
+    assert user.peer_name == "dev-bob"
 
 
-def test_dev_seed_binds_platform_owners():
+def test_dev_seed_binds_platform_peers():
     import os
 
-    os.environ["SEED_USERS"] = "111:dev.alice,222:dev.bob"
+    os.environ["SEED_USERS"] = "111:dev-alice,222:dev-bob"
     try:
         from vpnmeter.dev import make_dev_bot
 
         d = tempfile.mkdtemp()
         bot, fake = make_dev_bot(_cfg(os.path.join(d, "t.db")))
-        assert bot.db.get_user(111).peer_name == "dev.alice"
-        assert bot.db.get_user(-222).peer_name == "dev.bob"
+        assert bot.db.get_user(111).peer_name == "dev-alice"
+        assert bot.db.get_user(-222).peer_name == "dev-bob"
         assert [p.name for p in fake.list_peers()] == [
-            "dev-alice-m1",
-            "dev-alice-m2",
-            "dev-alice-lap1",
-            "dev-bob-m1",
-            "dev-karim-m1",
-            "dev-karim-m2",
-            "dev-mina-m1",
-            "dev-omid-m1",
-            "dev-sara-m1",
-            "dev-sara-mob1",
-            "dev-reza-m1",
+            "dev-alice",
+            "dev-bob",
+            "dev-karim",
+            "dev-mina",
+            "dev-omid",
+            "dev-sara",
+            "dev-reza",
         ]
     finally:
         del os.environ["SEED_USERS"]

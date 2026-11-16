@@ -12,11 +12,11 @@ from .callbacks import _CB_CONNECT_QR_PEER
 class ProfilesMixin:
     # ── OWNERSHIP GUARD ──────────────────────────────────────
     def _owner_peer(self, user, peer_name: str):
-        """Return the Peer if it belongs to this user's owner account, else None."""
+        """Return the Peer if it is the user's bound config, else None."""
         if not user:
             return None
         peer = self.db.get_peer(peer_name)
-        if peer is None or peer.owner_id != user.peer_name:
+        if peer is None or peer.name != user.peer_name:
             return None
         return peer
 

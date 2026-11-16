@@ -22,15 +22,15 @@ def test_ephemeral_single_use():
     db.close()
 
 
-def test_ephemeral_binding_stores_owner_id_once():
+def test_ephemeral_binding_binds_to_peer_one_to_one():
     db = _db()
     db.upsert_peer("alice-m1", "K", "10.1.1.2", 1)
     db.upsert_peer("alice-m2", "K2", "10.1.1.3", 1)
     db.create_ephemeral("tok", "alice-m1", 1)
-    assert db.bind_ephemeral_user("tok", 100, "Alice", False) == "alice"
+    assert db.bind_ephemeral_user("tok", 100, "Alice", False) == "alice-m1"
     user = db.get_user(100)
     assert user is not None
-    assert user.peer_name == "alice"
+    assert user.peer_name == "alice-m1"
     assert db.bind_ephemeral_user("tok", 101, "Other", False) is None
     assert db.get_user(101) is None
     db.close()

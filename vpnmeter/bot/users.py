@@ -7,10 +7,8 @@ import os
 
 from .. import i18n, timeutil
 from .callbacks import (
-    _CB_BACK,
     _CB_BILLING,
     _CB_CONNECT,
-    _CB_CONNECT_PEER,
     _CB_PAY_PREV,
 )
 
@@ -53,11 +51,12 @@ class UserMixin:
 
     def _home_summary(self, user) -> str:
         period = timeutil.current_period()
-        rx, tx, cap_gb = self.db.get_owner_month_total(user.peer_name, period)
+        peer_name = user.peer_name
+        rx, tx, cap_gb = self.db.get_peer_month_total(peer_name, period)
         total = rx + tx
-        peers = self.db.list_peers_for_owner(user.peer_name)
-        blocked = any(p.disabled for p in peers)
-        due = self._lifetime_due(user.peer_name)
+        peer = self.db.get_peer(peer_name)
+        blocked = bool(peer and peer.disabled)
+        due = self._lifetime_due(peer_name)
 
         lines = [i18n.t("home_greeting", name=user.display_name or "کاربر")]
         lines.append(
@@ -89,7 +88,7 @@ class UserMixin:
             lines.append(i18n.t("home_usage_no_cap", used=used_fa))
 
         # debt — one lifetime figure with its calculation, always transparent
-        debt = self._debt_breakdown(user.peer_name)
+        debt = self._debt_breakdown(peer_name)
         due = debt["due"]
         lines.append("")
         lines.append(i18n.t("home_debt_title"))
@@ -133,21 +132,11 @@ class UserMixin:
                 chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
             )
             return
-        peers = self.db.list_peers_for_owner(user.peer_name)
-        if not peers:
+        peer = self.db.get_peer(user.peer_name)
+        if peer is None:
             self.tg.send_message(chat_id, i18n.t("config_missing"))
             return
-        if len(peers) == 1:
-            self._send_profile_config(chat_id, user, peers[0].name)
-            return
-        rows = [
-            [self.tg.btn(f"⚙️ {p.display_name or p.name}", _CB_CONNECT_PEER + p.name)]
-            for p in peers
-        ]
-        rows.append([self.tg.btn(i18n.t("back"), _CB_BACK)])
-        self.tg.send_message(
-            chat_id, i18n.t("connect_pick"), reply_markup=self.tg.keyboard(rows)
-        )
+        self._send_profile_config(chat_id, user, peer.name)
 
     # ── BILLING (مصرف و حساب) ────────────────────────────────
     def _show_billing(self, chat_id: int, user) -> None:
@@ -156,8 +145,9 @@ class UserMixin:
                 chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
             )
             return
-        debt = self._debt_breakdown(user.peer_name)
-        lines = [i18n.t("billing_title"), *self._account_report(user.peer_name)]
+        peer_name = user.peer_name
+        debt = self._debt_breakdown(peer_name)
+        lines = [i18n.t("billing_title"), *self._account_report(peer_name)]
         rows = []
         if debt["due"] > 0:
             rows.append([self.tg.btn(i18n.t("billing_pay_btn"), _CB_PAY_PREV)])

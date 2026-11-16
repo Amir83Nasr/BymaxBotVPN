@@ -91,17 +91,16 @@ class FlowsMixin:
             pubkey = self._new_peer_pubkey(name) if not self._dry_run else "DRYRUN"
             ip = self._new_peer_ip(name) if not self._dry_run else "10.164.29.99"
             self.db.upsert_peer(name, pubkey, ip, timeutil.now_ts())
-            owner_id = self.db.get_owner_id_for_peer(name) or name
-            self.db.set_owner_cap(owner_id, period, cap)
+            self.db.set_cap(name, period, cap)
         except PivpnError as e:
             self.tg.send_message(chat_id, i18n.t("admin_add_fail", err=str(e)))
             return
         finally:
             self._state.pop(chat_id, None)
         nav_rows = [
-            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + owner_id[:50])],
+            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + name[:50])],
         ]
-        self._send_link_bundle(chat_id, owner_id, name, nav_rows)
+        self._send_link_bundle(chat_id, name, nav_rows)
 
     def _state_join_name(self, chat_id: int, st: dict, text: str) -> None:
         from ..pivpn import assert_name
@@ -146,8 +145,6 @@ class FlowsMixin:
         )
 
     def _state_join_cap(self, chat_id: int, st: dict, text: str) -> None:
-        from ..owners import normalize_owner_id
-
         cap = timeutil.parse_int_fa(text)
         if cap is None or cap < 0:
             self.tg.send_message(
@@ -178,9 +175,8 @@ class FlowsMixin:
             else:
                 pubkey, ip = "DRYRUN", "10.164.29.99"
             self.db.upsert_peer(name, pubkey, ip, timeutil.now_ts())
-            owner_id = self.db.get_owner_id_for_peer(name) or normalize_owner_id(name)
-            self.db.set_owner_cap(owner_id, period, cap)
-            self.db.bind_user(uid, owner_id, req.get("display_name"), False)
+            self.db.set_cap(name, period, cap)
+            self.db.bind_user(uid, name, req.get("display_name"), False)
             self.db.set_join_status(uid, "approved")
         except PivpnError as e:
             self.tg.send_message(chat_id, i18n.t("admin_add_fail", err=str(e)))
@@ -193,7 +189,7 @@ class FlowsMixin:
             if cap == 0
             else f"{timeutil.to_fa_digits(str(cap))} گیگابایت"
         )
-        self._notify(uid, i18n.t("join_approved", peer=owner_id))
+        self._notify(uid, i18n.t("join_approved", peer=name))
         self.tg.send_message(
             chat_id,
             i18n.t("join_admin_approved", peer=name)
@@ -202,9 +198,7 @@ class FlowsMixin:
         try:
             user = self.db.get_user(uid)
             if user:
-                peer = self.db.representative_peer_for_owner(user.peer_name)
-                if peer:
-                    self._send_profile_config(uid, user, peer)
+                self._send_profile_config(uid, user, name)
         except Exception:
             pass
 
@@ -213,7 +207,7 @@ class FlowsMixin:
         if cap is None or cap < 0:
             self.tg.send_message(chat_id, i18n.t("admin_invalid_number"))
             return
-        self.db.set_owner_cap(st["peer"], timeutil.current_period(), cap)
+        self.db.set_cap(st["peer"], timeutil.current_period(), cap)
         cap_label = (
             i18n.t("admin_cap_unlimited")
             if cap == 0
@@ -238,7 +232,7 @@ class FlowsMixin:
             return
         price = max(1, self.cfg.price_per_gb_toman)
         gb = math.ceil(amt / price)
-        self.db.add_owner_payment(
+        self.db.add_payment(
             st["peer"],
             timeutil.current_period(),
             amt,
@@ -248,12 +242,12 @@ class FlowsMixin:
         try:
             self._unblock_if_settled(st["peer"])
         except Exception:
-            log.exception("event=pay-unblock-error owner=%s", st["peer"])
+            log.exception("event=pay-unblock-error peer=%s", st["peer"])
         # keep the user's balance transparent when admin records a payment
         from ..tg import TelegramError
 
         due = self._debt_breakdown(st["peer"])["due"]
-        for u in self.db.list_users_for_owner(st["peer"]):
+        for u in self.db.list_users_for_peer(st["peer"]):
             try:
                 self._notify(
                     u.telegram_id,

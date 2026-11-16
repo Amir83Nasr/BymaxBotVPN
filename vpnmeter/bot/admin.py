@@ -56,7 +56,7 @@ class AdminMixin:
         return build_link(username, token)
 
     def _send_link_bundle(
-        self, chat_id: int, owner_id: str, peer_name: str, nav_rows: list
+        self, chat_id: int, peer_name: str, nav_rows: list
     ) -> bool:
         """Send the customer-ready invite text (single message)."""
         link = self._issue_link(chat_id, peer_name)
@@ -72,21 +72,20 @@ class AdminMixin:
             [
                 self.tg.btn(
                     i18n.t("admin_link_revoke_btn"),
-                    _CB_ADMIN_LINK_REVOKE + owner_id[:50],
+                    _CB_ADMIN_LINK_REVOKE + peer_name[:50],
                 )
             ]
         ]
-        profiles = "، ".join(
-            (p.display_name or p.name) for p in self.db.list_peers_for_owner(owner_id)
-        )
+        peer = self.db.get_peer(peer_name)
+        display = (peer.display_name or peer.name) if peer else peer_name
         self.tg.send_message(
             chat_id,
             i18n.with_header(
                 i18n.t(
                     "admin_link_msg_text",
                     url=link,
-                    owner=owner_id,
-                    profiles=profiles,
+                    owner=peer_name,
+                    profiles=display,
                     price=timeutil.format_toman_fa(self.cfg.price_per_gb_toman),
                     ttl=ttl,
                 )
@@ -95,8 +94,8 @@ class AdminMixin:
         )
         return True
 
-    def _admin_link_revoke(self, chat_id: int, owner_id: str) -> None:
-        removed = self.db.revoke_ephemeral_for_owner(owner_id)
+    def _admin_link_revoke(self, chat_id: int, peer_name: str) -> None:
+        removed = self.db.revoke_ephemeral_for_peer(peer_name)
         text = (
             i18n.t("admin_link_revoked")
             if removed
@@ -105,10 +104,10 @@ class AdminMixin:
         nav_rows = [
             [
                 self.tg.btn(
-                    i18n.t("admin_link_new_btn"), _CB_ADMIN_LINK_OWNER + owner_id[:50]
+                    i18n.t("admin_link_new_btn"), _CB_ADMIN_LINK_OWNER + peer_name[:50]
                 )
             ],
-            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + owner_id[:50])],
+            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + peer_name[:50])],
             [self.tg.btn(i18n.t("back"), _CB_ADMIN)],
         ]
         self.tg.send_message(chat_id, text, reply_markup=self.tg.keyboard(nav_rows))
@@ -150,25 +149,23 @@ class AdminMixin:
                 continue
 
     def _admin_list(self, chat_id: int) -> None:
-        owners = self.db.list_owner_ids()
-        if not owners:
+        peers = self.db.list_peers()
+        if not peers:
             self.tg.send_message(chat_id, i18n.t("admin_no_users"))
             return
         period = timeutil.current_period()
         scored = []
-        for owner in owners:
-            rx, tx, _cap = self.db.get_owner_month_total(owner, period)
-            due = self._lifetime_due(owner)
-            peers = self.db.list_peers_for_owner(owner)
-            blocked = any(p.disabled for p in peers)
-            scored.append((due, rx + tx, blocked, owner, len(peers)))
+        for peer in peers:
+            rx, tx, _cap = self.db.get_peer_month_total(peer.name, period)
+            due = self._lifetime_due(peer.name)
+            scored.append((due, rx + tx, peer.disabled, peer.name))
         # blocked first, then highest debt, then highest usage
         scored.sort(key=lambda r: (not r[2], -r[0], -r[1]))
         rows = []
-        for _due, _total_bytes, blocked, owner, _npeers in scored[:20]:
+        for _due, _total_bytes, blocked, name in scored[:20]:
             icon = "🔴" if blocked else "👤"
-            label = f"      {icon}    {owner}      "
-            rows.append([self.tg.btn(label, _CB_ADMIN_OWNER + owner[:50])])
+            label = f"      {icon}    {name}      "
+            rows.append([self.tg.btn(label, _CB_ADMIN_OWNER + name[:50])])
         if len(scored) > 20:
             rows.append([self.tg.btn("…", _CB_ADMIN_LIST)])
         rows.append([self.tg.btn(i18n.t("back"), _CB_ADMIN)])
@@ -178,20 +175,17 @@ class AdminMixin:
             reply_markup=self.tg.keyboard(rows),
         )
 
-    def _admin_owner_detail(self, chat_id: int, owner_id: str) -> None:
-        peers = self.db.list_peers_for_owner(owner_id)
-        if not peers:
+    def _admin_owner_detail(self, chat_id: int, peer_name: str) -> None:
+        peer = self.db.get_peer(peer_name)
+        if peer is None:
             self.tg.send_message(chat_id, "کاربر یافت نشد.")
             return
         period = timeutil.current_period()
-        _rx, _tx, cap_gb = self.db.get_owner_month_total(owner_id, period)
-        debt = self._debt_breakdown(owner_id)
-        reasons = sorted(
-            {p.blocked_reason for p in peers if p.disabled and p.blocked_reason}
-        )
+        _rx, _tx, cap_gb = self.db.get_peer_month_total(peer_name, period)
+        debt = self._debt_breakdown(peer_name)
         reason_fa = {"admin": "دستی", "unpaid": "بدهی", "cap": "سقف"}
-        if any(peer.disabled for peer in peers):
-            why = "، ".join(reason_fa.get(r, r) for r in reasons) or "نامشخص"
+        if peer.disabled:
+            why = reason_fa.get(peer.blocked_reason, peer.blocked_reason) or "نامشخص"
             status = f"مسدود ({why})"
         else:
             status = "فعال"
@@ -208,53 +202,44 @@ class AdminMixin:
         else:
             due_line = i18n.t("billing_settled")
 
-        profile_names = [p.display_name or p.name for p in peers]
+        display = peer.display_name or peer.name
         lines = [
-            f"👤 حساب: {owner_id}",
+            f"👤 حساب: {peer.name}",
             f"📌 وضعیت: {status}",
+            f"⚙️ کانفیگ: {display}",
+            "",
+            i18n.t("billing_month", period=timeutil.period_label_fa(period)),
+            i18n.t(
+                "billing_month_usage",
+                gb=timeutil.to_fa_digits(str(debt["month_gb"])),
+            ),
+            i18n.t(
+                "billing_month_cost",
+                amount=timeutil.format_toman_fa(debt["month_gross"]),
+            ),
+            cap_label,
+            "",
+            due_line,
+            i18n.t(
+                "billing_rate_note", price=timeutil.format_toman_fa(debt["price"])
+            ),
         ]
-        if len(profile_names) <= 1:
-            only = profile_names[0] if profile_names else "—"
-            lines.append(f"⚙️ پروفایل‌ها: {only}")
-        else:
-            lines.append("⚙️ پروفایل‌ها:")
-            lines.extend(f"• {name}" for name in profile_names)
-        lines.extend(
-            [
-                "",
-                i18n.t("billing_month", period=timeutil.period_label_fa(period)),
-                i18n.t(
-                    "billing_month_usage",
-                    gb=timeutil.to_fa_digits(str(debt["month_gb"])),
-                ),
-                i18n.t(
-                    "billing_month_cost",
-                    amount=timeutil.format_toman_fa(debt["month_gross"]),
-                ),
-                cap_label,
-                "",
-                due_line,
-                i18n.t(
-                    "billing_rate_note", price=timeutil.format_toman_fa(debt["price"])
-                ),
-            ]
-        )
         kb = self.tg.keyboard(
             [
                 [
                     self.tg.btn(
-                        i18n.t("admin_op_link"), _CB_ADMIN_LINK_OWNER + owner_id[:50]
+                        i18n.t("admin_op_link"), _CB_ADMIN_LINK_OWNER + peer_name[:50]
                     ),
                     self.tg.btn(
-                        i18n.t("admin_op_cap"), _CB_ADMIN_CAP_OWNER + owner_id[:50]
+                        i18n.t("admin_op_cap"), _CB_ADMIN_CAP_OWNER + peer_name[:50]
                     ),
                 ],
                 [
                     self.tg.btn(
-                        i18n.t("admin_op_pay"), _CB_ADMIN_PAY_OWNER + owner_id[:50]
+                        i18n.t("admin_op_pay"), _CB_ADMIN_PAY_OWNER + peer_name[:50]
                     ),
                     self.tg.btn(
-                        i18n.t("admin_op_block"), _CB_ADMIN_BLOCK_OWNER + owner_id[:50]
+                        i18n.t("admin_op_block"), _CB_ADMIN_BLOCK_OWNER + peer_name[:50]
                     ),
                 ],
                 [self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)],
@@ -264,28 +249,27 @@ class AdminMixin:
             chat_id, i18n.with_header("\n".join(lines)), reply_markup=kb
         )
 
-    def _admin_link_issue(self, chat_id: int, owner_id: str) -> None:
-        peer_name = self.db.representative_peer_for_owner(owner_id)
-        if peer_name is None:
+    def _admin_link_issue(self, chat_id: int, peer_name: str) -> None:
+        if self.db.get_peer(peer_name) is None:
             self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         nav_rows = [
-            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + owner_id[:50])],
+            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + peer_name[:50])],
             [self.tg.btn(i18n.t("back"), _CB_ADMIN)],
         ]
-        self._send_link_bundle(chat_id, owner_id, peer_name, nav_rows)
+        self._send_link_bundle(chat_id, peer_name, nav_rows)
 
-    def _admin_cap_set(self, chat_id: int, owner_id: str) -> None:
-        self._state[chat_id] = {"state": State.ADMIN_CAP_VALUE, "peer": owner_id}
+    def _admin_cap_set(self, chat_id: int, peer_name: str) -> None:
+        self._state[chat_id] = {"state": State.ADMIN_CAP_VALUE, "peer": peer_name}
         self.tg.send_message(
             chat_id,
             i18n.t("admin_prompt_cap"),
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
 
-    def _admin_pay_amount(self, chat_id: int, owner_id: str, admin_id: int = 0) -> None:
+    def _admin_pay_amount(self, chat_id: int, peer_name: str, admin_id: int = 0) -> None:
         # A3: one-shot — prefill suggested amount = lifetime due
-        due = self._lifetime_due(owner_id)
+        due = self._lifetime_due(peer_name)
         hint = (
             f"\nبدهی فعلی: {timeutil.to_fa_digits(str(due))} تومان."
             " همین عدد را بفرستید یا مبلغ دلخواه."
@@ -293,7 +277,7 @@ class AdminMixin:
         )
         self._state[chat_id] = {
             "state": State.ADMIN_PAY_AMOUNT,
-            "peer": owner_id,
+            "peer": peer_name,
             "admin_id": admin_id,
         }
         self.tg.send_message(
@@ -302,24 +286,21 @@ class AdminMixin:
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
 
-    def _admin_block_toggle(self, chat_id: int, owner_id: str) -> None:
-        peers = self.db.list_peers_for_owner(owner_id)
-        if not peers:
+    def _admin_block_toggle(self, chat_id: int, peer_name: str) -> None:
+        peer = self.db.get_peer(peer_name)
+        if peer is None:
             self.tg.send_message(chat_id, "کاربر یافت نشد.")
             return
         try:
-            disable = not any(peer.disabled for peer in peers)
-            if disable:
-                for peer in peers:
-                    self.pivpn.disable(peer.name)
-                    self.db.set_peer_blocked(peer.name, True, "admin")
-                self.tg.send_message(chat_id, "مسدود شد (دستی).")
-            else:
-                for peer in peers:
-                    self.pivpn.enable(peer.name)
-                    self.db.set_peer_blocked(peer.name, False, "")
+            if peer.disabled:
+                self.pivpn.enable(peer.name)
+                self.db.set_peer_blocked(peer.name, False, "")
                 self.tg.send_message(chat_id, "آزاد شد.")
-            self._admin_owner_detail(chat_id, owner_id)
+            else:
+                self.pivpn.disable(peer.name)
+                self.db.set_peer_blocked(peer.name, True, "admin")
+                self.tg.send_message(chat_id, "مسدود شد (دستی).")
+            self._admin_owner_detail(chat_id, peer_name)
         except PivpnError as e:
             self.tg.send_message(chat_id, f"{e}")
 
