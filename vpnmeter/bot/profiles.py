@@ -6,7 +6,7 @@ import io
 
 from .. import i18n
 from ..pivpn import PivpnError
-from .callbacks import _CB_BILLING, _CB_CONNECT_QR_PEER
+from .callbacks import _CB_CONNECT_QR_PEER
 
 
 class ProfilesMixin:
@@ -24,7 +24,6 @@ class ProfilesMixin:
         return self.tg.keyboard(
             [
                 [
-                    self.tg.btn(i18n.t("menu_account"), _CB_BILLING),
                     self.tg.btn(
                         i18n.t("menu_config_qr"), _CB_CONNECT_QR_PEER + peer_name
                     ),
@@ -74,6 +73,7 @@ class ProfilesMixin:
         sender = self._sender_for(chat_id)
         assert sender is not None
         display = peer.display_name or peer.name
+        caption = f"حساب: {display}\n\n{i18n.t('config_caption')}"
         try:
             import segno
 
@@ -83,12 +83,7 @@ class ProfilesMixin:
             sender.send_photo(
                 chat_id,
                 buf.getvalue(),
-                caption=f"حساب: {display}",
-                reply_markup=self._config_action_kb(peer.name),
+                caption=caption,
             )
         except ImportError:
-            sender.send_message(
-                chat_id,
-                f"حساب: {display}",
-                reply_markup=self._config_action_kb(peer.name),
-            )
+            sender.send_message(chat_id, caption)
