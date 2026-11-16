@@ -1,4 +1,4 @@
-"""Bot flow tests: config isolation, self-confirm payment, monthly notices."""
+"""Bot flow tests: connection file isolation, self-confirm payment, monthly notices."""
 
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ def test_user_menu_has_two_buttons():
 def test_cross_account_config_is_blocked():
     bot = _bot()
     bot._send_profile_config(100, bot.db.get_user(100), "other")
-    assert "وصل نیست" in bot.tg.messages[-1][1]
+    assert "حسابی برای شما ثبت نشده است" in bot.tg.messages[-1][1]
     assert bot.tg.documents == []
 
 
@@ -250,15 +250,18 @@ def test_admin_menu_has_three_buttons():
     ]
 
 
-def test_admin_detail_has_five_operations():
+def test_admin_detail_has_four_operations():
     bot = _bot()
     bot._admin_owner_detail(1, "amir.nasr")
     rows = bot.tg.last_markup["inline_keyboard"]
     codes = [b["callback_data"] for row in rows for b in row]
-    assert codes[:4] == [
-        "a_lp<amir.nasr", "a_cp<amir.nasr", "a_pp<amir.nasr", "a_bp<amir.nasr"
+    assert codes == [
+        "a_lp<amir.nasr",
+        "a_cp<amir.nasr",
+        "a_pp<amir.nasr",
+        "a_bp<amir.nasr",
+        "a_list",
     ]
-    assert codes[4:] == ["a_rn<amir.nasr", "a_list"]
 
 
 def test_admin_list_is_flat_and_debt_sorted():
@@ -370,12 +373,13 @@ def test_add_user_delivers_link_and_customer_ready_text():
     assert "a_ow<new.user" in codes
 
 
-def test_admin_link_text_shows_single_config():
+def test_admin_link_text_shows_account_name():
     bot = _bot()
     bot._admin_link_issue(1, "amir.nasr")
     text = next(t for _, t in bot.tg.messages if "لینک اختصاصی" in t)
     assert "amir.nasr" in text
-    assert "کانفیگ" in text
+    assert "👤 حساب:" in text
+    assert "کانفیگ" not in text
 
 
 def test_admin_link_uses_soroush_invite_for_soroush_chats():
@@ -441,30 +445,9 @@ def test_admin_revoke_without_active_link_says_so():
     assert "لینک فعالی" in bot.tg.messages[-1][1]
 
 
-def test_admin_can_rename_peer_display_name():
-    from vpnmeter.bot.callbacks import State, _CB_ADMIN_RENAME_OWNER
-
+def test_billing_shows_account_name():
     bot = _bot()
-    bot._handle_callback(
-        {
-            "id": "cb-rn",
-            "data": _CB_ADMIN_RENAME_OWNER + "amir.nasr",
-            "from": {"id": 1},
-            "message": {"chat": {"id": 1}},
-        }
-    )
-    assert bot._state[1]["state"] == State.ADMIN_RENAME
-    bot._handle_message(_msg(1, "نام جدید"))
-    assert bot.db.get_peer("amir.nasr").display_name == "نام جدید"
-    assert 1 not in bot._state
-    texts = [text for _, text in bot.tg.messages]
-    assert any("به‌روزرسانی شد" in t for t in texts)
-
-
-def test_billing_shows_updated_account_name():
-    bot = _bot()
-    bot.db.set_peer_display_name("amir.nasr", "کاربر تست")
     bot._show_billing(100, bot.db.get_user(100))
     text = bot.tg.messages[-1][1]
-    assert "نام حساب: کاربر تست" in text
+    assert "نام حساب: amir.nasr" in text
     assert text.index("نام حساب") < text.index("📊 مصرف و حساب")

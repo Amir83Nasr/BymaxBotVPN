@@ -47,8 +47,7 @@ class ProfilesMixin:
             return
         sender = self._sender_for(chat_id)
         assert sender is not None  # chat_id came in on this process's transport
-        display = peer.display_name or peer.name
-        caption = f"حساب: {display}\n\n{i18n.t('config_caption')}"
+        caption = i18n.t("config_caption", account=peer.name)
         sender.send_document(
             chat_id,
             cfg_text.encode("utf-8"),
@@ -72,8 +71,7 @@ class ProfilesMixin:
             return
         sender = self._sender_for(chat_id)
         assert sender is not None
-        display = peer.display_name or peer.name
-        caption = f"حساب: {display}\n\n{i18n.t('config_caption')}"
+        caption = i18n.t("qr_caption", account=peer.name)
         try:
             import segno
 

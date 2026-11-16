@@ -98,17 +98,29 @@ def make_dev_bot(cfg: Config) -> tuple[Bot, FakePivpn]:
     bot._reload_peers()
     # Reused DEV_DIR (two dev processes sharing one DB): seed once.
     if bot.db.get_meta("dev_seeded") == "1":
+        # Fixup: keep bound user display aligned with the single account name.
+        for uid, peer_name, _display in _DEV_USERS:
+            if bot.db.get_user(uid):
+                bot.db.bind_user(uid, peer_name, peer_name, False)
+        bot.db.bind_user(1, "dev.ali", "dev.ali", True)
+        bot.db.bind_user(-300, "dev.amir", "dev.amir", True)
+        for aid in cfg.telegram_admin_ids:
+            if bot.db.get_user(int(aid)):
+                bot.db.bind_user(int(aid), "dev.ali", "dev.ali", True)
+        for said in cfg.soroush_admin_ids:
+            if bot.db.get_user(-abs(int(said))):
+                bot.db.bind_user(-abs(int(said)), "dev.amir", "dev.amir", True)
         return bot, fake
-    bot.db.bind_user(1, "dev.ali", "ادمین (تلگرام)", True)
-    bot.db.bind_user(-300, "dev.amir", "ادمین (سروش)", True)
+    bot.db.bind_user(1, "dev.ali", "dev.ali", True)
+    bot.db.bind_user(-300, "dev.amir", "dev.amir", True)
     # Every configured admin gets a demo peer binding too, so the real admin
     # account can preview the user menu in dev mode.
     for aid in cfg.telegram_admin_ids:
         if not bot.db.get_user(int(aid)):
-            bot.db.bind_user(int(aid), "dev.ali", "ادمین (تلگرام)", True)
+            bot.db.bind_user(int(aid), "dev.ali", "dev.ali", True)
     for said in cfg.soroush_admin_ids:
         if not bot.db.get_user(-abs(int(said))):
-            bot.db.bind_user(-abs(int(said)), "dev.amir", "ادمین (سروش)", True)
+            bot.db.bind_user(-abs(int(said)), "dev.amir", "dev.amir", True)
     for uid, peer_name, display in _DEV_USERS:
         if not bot.db.get_user(uid):
             bot.db.bind_user(uid, peer_name, display, False)
@@ -146,8 +158,6 @@ def make_dev_bot(cfg: Config) -> tuple[Bot, FakePivpn]:
     bot.db.set_peer_blocked("dev.nima", True, "cap")
     fake.disable("dev.reza")
     bot.db.set_peer_blocked("dev.reza", True, "admin")
-    # Renamed profile label (rename flow result).
-    bot.db.set_peer_display_name("dev.ali", "گوشی علی")
     for chunk in os.environ.get("SEED_USERS", "").split(","):
         raw, _, peer_name = chunk.partition(":")
         raw, peer_name = raw.strip(), peer_name.strip()

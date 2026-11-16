@@ -38,12 +38,10 @@ def main() -> int:
         token = make_token()
         db.create_ephemeral(token, peer.name, ttl)
         link = build_link(bot_username, token)
-        display = peer.display_name or peer.name
-        message = _message(peer.name, display, link, ttl, cfg.price_per_gb_toman)
+        message = _message(peer.name, link, ttl, cfg.price_per_gb_toman)
         rows.append(
             {
                 "peer": peer.name,
-                "profile": display,
                 "link": link,
                 "message": message,
             }
@@ -55,13 +53,13 @@ def main() -> int:
         os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
         with open(out, "w", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(
-                handle, fieldnames=["peer", "profile", "link", "message"]
+                handle, fieldnames=["peer", "link", "message"]
             )
             writer.writeheader()
             writer.writerows(rows)
     else:
         writer = csv.DictWriter(
-            sys.stdout, fieldnames=["peer", "profile", "link", "message"]
+            sys.stdout, fieldnames=["peer", "link", "message"]
         )
         writer.writeheader()
         writer.writerows(rows)
@@ -77,15 +75,14 @@ def main() -> int:
 
 
 def _message(
-    peer_name: str, profile: str, link: str, ttl_hours: int, price_per_gb: int
+    peer_name: str, link: str, ttl_hours: int, price_per_gb: int
 ) -> str:
     return (
         "سلام.\n"
         "این لینک اختصاصی مدیریت VPN شماست:\n"
         f"{link}\n\n"
-        "با باز کردن لینک، ربات تلگرام وضعیت مصرف، صورت‌حساب و کانفیگ شما را نشان می‌دهد.\n"
+        "با باز کردن لینک، ربات تلگرام وضعیت مصرف، صورت‌حساب و فایل اتصال شما را نشان می‌دهد.\n"
         f"حساب: {peer_name}\n"
-        f"کانفیگ: {profile}\n"
         f"تعرفه فعلی: هر گیگ {price_per_gb:,} تومان\n"
         f"اعتبار لینک: {ttl_hours} ساعت\n"
         "لطفا این لینک را برای شخص دیگری نفرستید."

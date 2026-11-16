@@ -57,8 +57,9 @@ class UserMixin:
         peer = self.db.get_peer(peer_name)
         blocked = bool(peer and peer.disabled)
         due = self._lifetime_due(peer_name)
+        account_name = peer.name if peer else peer_name
 
-        lines = [i18n.t("home_greeting", name=user.display_name or "کاربر")]
+        lines = [i18n.t("home_greeting", name=account_name)]
         lines.append(
             i18n.t("home_status_blocked") if blocked else i18n.t("home_status_active")
         )
@@ -125,7 +126,7 @@ class UserMixin:
         )
         return "\n".join(lines)
 
-    # ── CONFIG (دریافت کانفیگ) ───────────────────────────────
+    # ── CONFIG (دریافت فایل اتصال) ────────────────────────────
     def _show_connect(self, chat_id: int, user) -> None:
         if not user:
             self.tg.send_message(
@@ -147,7 +148,7 @@ class UserMixin:
             return
         peer_name = user.peer_name
         peer = self.db.get_peer(peer_name)
-        account_name = (peer.display_name or peer.name) if peer else peer_name
+        account_name = peer.name if peer else peer_name
         debt = self._debt_breakdown(peer_name)
         if debt["due"] > 0:
             due_line = i18n.t(
