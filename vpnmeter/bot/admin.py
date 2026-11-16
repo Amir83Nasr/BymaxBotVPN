@@ -58,13 +58,13 @@ class AdminMixin:
     def _send_link_bundle(
         self, chat_id: int, owner_id: str, peer_name: str, nav_rows: list
     ) -> bool:
-        """Send the one-time link plus the customer-ready text."""
+        """Send the customer-ready invite text (single message)."""
         link = self._issue_link(chat_id, peer_name)
         if link is None:
             self.tg.send_message(
                 chat_id,
                 i18n.t("admin_link_unavailable"),
-                reply_markup=self.tg.keyboard(nav_rows),
+                reply_markup=self.tg.keyboard(nav_rows) if nav_rows else None,
             )
             return False
         ttl = self._ttl_label()
@@ -76,20 +76,20 @@ class AdminMixin:
                 )
             ]
         ]
-        self.tg.send_message(chat_id, i18n.t("admin_link_ok", ttl=ttl, url=link))
         profiles = "، ".join(
             (p.display_name or p.name) for p in self.db.list_peers_for_owner(owner_id)
         )
-        self.tg.send_message(chat_id, i18n.t("admin_link_ready"))
         self.tg.send_message(
             chat_id,
-            i18n.t(
-                "admin_link_msg_text",
-                url=link,
-                owner=owner_id,
-                profiles=profiles,
-                price=timeutil.format_toman_fa(self.cfg.price_per_gb_toman),
-                ttl=ttl,
+            i18n.with_header(
+                i18n.t(
+                    "admin_link_msg_text",
+                    url=link,
+                    owner=owner_id,
+                    profiles=profiles,
+                    price=timeutil.format_toman_fa(self.cfg.price_per_gb_toman),
+                    ttl=ttl,
+                )
             ),
             reply_markup=self.tg.keyboard(rows),
         )
@@ -167,7 +167,7 @@ class AdminMixin:
         rows = []
         for _due, _total_bytes, blocked, owner, _npeers in scored[:20]:
             icon = "🔴" if blocked else "👤"
-            label = f"{icon} {owner}"
+            label = f"      {icon}    {owner}      "
             rows.append([self.tg.btn(label, _CB_ADMIN_OWNER + owner[:50])])
         if len(scored) > 20:
             rows.append([self.tg.btn("…", _CB_ADMIN_LIST)])
@@ -184,44 +184,80 @@ class AdminMixin:
             self.tg.send_message(chat_id, "کاربر یافت نشد.")
             return
         period = timeutil.current_period()
-        rx, tx, cap_gb = self.db.get_owner_month_total(owner_id, period)
-        total = rx + tx
+        _rx, _tx, cap_gb = self.db.get_owner_month_total(owner_id, period)
         debt = self._debt_breakdown(owner_id)
-        reasons = sorted({p.blocked_reason for p in peers if p.disabled and p.blocked_reason})
+        reasons = sorted(
+            {p.blocked_reason for p in peers if p.disabled and p.blocked_reason}
+        )
         reason_fa = {"admin": "دستی", "unpaid": "بدهی", "cap": "سقف"}
         if any(peer.disabled for peer in peers):
             why = "، ".join(reason_fa.get(r, r) for r in reasons) or "نامشخص"
-            status = f"🔴 مسدود ({why})"
+            status = f"مسدود ({why})"
         else:
-            status = "🟢 فعال"
+            status = "فعال"
+        cap_label = (
+            f"📏 سقف: {timeutil.to_fa_digits(str(cap_gb))} گیگابایت"
+            if cap_gb
+            else "📏 سقف: نامحدود"
+        )
+        if debt["due"] > 0:
+            due_line = i18n.t(
+                "billing_current_due",
+                amount=timeutil.format_toman_fa(debt["due"]),
+            )
+        else:
+            due_line = i18n.t("billing_settled")
+
+        profile_names = [p.display_name or p.name for p in peers]
         lines = [
             f"👤 حساب: {owner_id}",
             f"📌 وضعیت: {status}",
-            "⚙️ پروفایل‌ها: " + "، ".join(p.display_name or p.name for p in peers),
-            f"📈 مصرف ماه جاری: {timeutil.format_bytes_fa(total)}",
-            (
-                f"📏 سقف: {timeutil.to_fa_digits(str(cap_gb))} گیگابایت"
-                if cap_gb
-                else "📏 سقف: نامحدود"
-            ),
-            f"💳 بدهی کل: {timeutil.format_toman_fa(debt['due'])} تومان",
-            f"🧮 محاسبه: {timeutil.to_fa_digits(str(debt['gb']))} گیگ × "
-            f"{timeutil.format_toman_fa(debt['price'])} تومان − "
-            f"{timeutil.format_toman_fa(debt['paid'])} تومان پرداخت",
         ]
+        if len(profile_names) <= 1:
+            only = profile_names[0] if profile_names else "—"
+            lines.append(f"⚙️ پروفایل‌ها: {only}")
+        else:
+            lines.append("⚙️ پروفایل‌ها:")
+            lines.extend(f"• {name}" for name in profile_names)
+        lines.extend(
+            [
+                "",
+                i18n.t("billing_month", period=timeutil.period_label_fa(period)),
+                i18n.t(
+                    "billing_month_usage",
+                    gb=timeutil.to_fa_digits(str(debt["month_gb"])),
+                ),
+                i18n.t(
+                    "billing_month_cost",
+                    amount=timeutil.format_toman_fa(debt["month_gross"]),
+                ),
+                cap_label,
+                "",
+                due_line,
+                i18n.t(
+                    "billing_rate_note", price=timeutil.format_toman_fa(debt["price"])
+                ),
+            ]
+        )
         kb = self.tg.keyboard(
             [
                 [
-                    self.tg.btn(i18n.t("admin_op_link"), _CB_ADMIN_LINK_OWNER + owner_id[:50]),
-                    self.tg.btn(i18n.t("admin_op_cap"), _CB_ADMIN_CAP_OWNER + owner_id[:50]),
+                    self.tg.btn(
+                        i18n.t("admin_op_link"), _CB_ADMIN_LINK_OWNER + owner_id[:50]
+                    ),
+                    self.tg.btn(
+                        i18n.t("admin_op_cap"), _CB_ADMIN_CAP_OWNER + owner_id[:50]
+                    ),
                 ],
                 [
-                    self.tg.btn(i18n.t("admin_op_pay"), _CB_ADMIN_PAY_OWNER + owner_id[:50]),
-                    self.tg.btn(i18n.t("admin_op_block"), _CB_ADMIN_BLOCK_OWNER + owner_id[:50]),
+                    self.tg.btn(
+                        i18n.t("admin_op_pay"), _CB_ADMIN_PAY_OWNER + owner_id[:50]
+                    ),
+                    self.tg.btn(
+                        i18n.t("admin_op_block"), _CB_ADMIN_BLOCK_OWNER + owner_id[:50]
+                    ),
                 ],
-                [
-                    self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST),
-                ],
+                [self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)],
             ]
         )
         self.tg.send_message(
@@ -318,51 +354,23 @@ class AdminMixin:
                 reply_markup=self.tg.keyboard(rows),
             )
 
-    def _admin_join_approve(self, chat_id: int, uid: int) -> None:
-        from .. import timeutil
-        from ..owners import normalize_owner_id
-        from ..pivpn import assert_name
-
+    def _admin_join_begin(self, chat_id: int, uid: int) -> None:
         req = self.db.get_join_request(uid)
         if req is None or req["status"] != "pending":
             self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
             return
-        try:
-            name = assert_name(req["want_name"])
-        except PivpnError:
-            self.db.set_join_status(uid, "rejected")
-            self._notify(uid, i18n.t("join_rejected"))
-            self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))
-            return
-        if self.db.get_peer(name) is not None:
-            self.db.set_join_status(uid, "rejected")
-            self._notify(uid, i18n.t("join_rejected"))
-            self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))
-            return
-        try:
-            if not self._dry_run:
-                self.pivpn.add(name)
-                pubkey = self._new_peer_pubkey(name)
-                ip = self._new_peer_ip(name)
-            else:
-                pubkey, ip = "DRYRUN", "10.164.29.99"
-            self.db.upsert_peer(name, pubkey, ip, timeutil.now_ts())
-            owner_id = normalize_owner_id(name)
-            self.db.bind_user(uid, owner_id, req["display_name"], False)
-            self.db.set_join_status(uid, "approved")
-        except PivpnError as e:
-            self.tg.send_message(chat_id, i18n.t("admin_add_fail", err=str(e)))
-            return
-        self._notify(uid, i18n.t("join_approved", peer=owner_id))
-        self.tg.send_message(chat_id, i18n.t("join_admin_approved", peer=name))
-        try:
-            user = self.db.get_user(uid)
-            if user:
-                peer = self.db.representative_peer_for_owner(user.peer_name)
-                if peer:
-                    self._send_profile_config(uid, user, peer)
-        except Exception:
-            pass
+        suggested = req["want_name"]
+        self._state[chat_id] = {
+            "state": State.ADMIN_JOIN_NAME,
+            "join_uid": uid,
+            "join_display": req.get("display_name"),
+            "suggested_name": suggested,
+        }
+        self.tg.send_message(
+            chat_id,
+            i18n.t("admin_join_prompt_name", name=suggested),
+            reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
+        )
 
     def _admin_join_reject(self, chat_id: int, uid: int) -> None:
         req = self.db.get_join_request(uid)

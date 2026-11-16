@@ -3,8 +3,8 @@
 Design constraints (security):
   - No `shell=True`. Ever.
   - Each argv is built from a fixed allowlist of flags.
-  - Peer/client names are validated against pivpn's own naming rule
-    (`^[A-Za-z0-9._-]{1,15}$`) before being placed in any argv.
+  - Peer/client names are validated against a strict naming rule
+    (`^[A-Za-z0-9._-]{1,32}$`) before being placed in any argv.
   - Private keys and PreSharedKeys are parsed out of files but never returned
     to callers (callers only see structured data with secrets stripped).
   - `wg show` is the canonical source for live rx/tx counters.
@@ -24,7 +24,7 @@ from dataclasses import dataclass
 log = logging.getLogger(__name__)
 
 # pivpn accepts `^[\w.,%@:+-]+$` but we are stricter: ASCII labels, no spaces.
-_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,15}\Z")
+_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,32}\Z")
 # Allowed-IP regex (IPv4 only; pivpn here uses 10.164.29.0/24).
 _IPV4_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}\Z")
 # Plain IPv4 without prefix (pivpn -c shows virtual IPs as '10.164.29.4').
@@ -37,9 +37,9 @@ class PivpnError(RuntimeError):
 
 def assert_name(name: str) -> str:
     if not isinstance(name, str) or not _NAME_RE.match(name):
-        raise PivpnError(f"invalid peer name: {name!r}")
-    if len(name) > 15:
-        raise PivpnError("pivpn names cannot be longer than 15 characters")
+        raise PivpnError(
+            f"invalid peer name (use 1-32 chars: A-Z a-z 0-9 . _ -): {name!r}"
+        )
     return name
 
 
@@ -171,14 +171,8 @@ class Pivpn:
 
     # ── MUTATING COMMANDS ─────────────────────────────────────
     def add(self, name: str) -> str:
-        """`pivpn -a -n <name>` (non-interactive).
-
-        This server's PiVPN build does not accept `-d`; it only supports
-        `-n/--name`. PiVPN also rejects names longer than 15 characters.
-        """
+        """`pivpn -a -n <name>` (non-interactive)."""
         assert_name(name)
-        if len(name) > 15:
-            raise PivpnError("pivpn names cannot be longer than 15 characters")
         return self._run(
             self._pivpn_argv(["-a", "-n", name]), timeout=self._timeout_add
         )

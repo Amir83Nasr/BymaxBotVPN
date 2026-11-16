@@ -31,6 +31,7 @@ from .callbacks import (
     _CB_BILLING,
     _CB_CONNECT,
     _CB_CONNECT_PEER,
+    _CB_CONNECT_QR_PEER,
     _CB_JOIN_REQ,
     _CB_PAY_PREV,
 )
@@ -494,10 +495,19 @@ class CoreMixin:
             return
         user = self.db.get_user(tg_id)
         if user:
-            self._send_home(chat_id, user)
+            self._send_welcome(
+                chat_id,
+                i18n.t("home_greeting", name=user.display_name or "کاربر"),
+            )
+            self._send_user_menu(chat_id, user)
+            return
         else:
             kb = self.tg.keyboard([[self.tg.btn(i18n.t("join_btn"), _CB_JOIN_REQ)]])
-            self._send_welcome(chat_id, i18n.t("welcome_unbound"), kb)
+            self._send_welcome(
+                chat_id,
+                i18n.t("welcome_unbound", admin=self._admin_contact_label(chat_id)),
+                kb,
+            )
 
     def _send_welcome(self, chat_id: int, text: str, reply_markup=None) -> None:
         path = getattr(self.cfg, "brand_logo_path", "")
@@ -519,10 +529,19 @@ class CoreMixin:
             return
         user = self.db.get_user(tg_id)
         if user:
-            self._send_home(chat_id, user)
+            self._send_user_menu(chat_id, user)
         else:
             kb = self.tg.keyboard([[self.tg.btn(i18n.t("join_btn"), _CB_JOIN_REQ)]])
-            self.tg.send_message(chat_id, i18n.t("welcome_unbound"), reply_markup=kb)
+            self.tg.send_message(
+                chat_id,
+                i18n.t("welcome_unbound", admin=self._admin_contact_label(chat_id)),
+                reply_markup=kb,
+            )
+
+    def _send_user_menu(self, chat_id: int, user) -> None:
+        self.tg.send_message(
+            chat_id, i18n.t("menu_hint"), reply_markup=self._user_menu_kb()
+        )
 
     def _send_admin_menu(self, chat_id: int) -> None:
         rows: list = []
@@ -531,10 +550,10 @@ class CoreMixin:
             rows += self._user_menu_rows()
         rows += [
             [
-                self.tg.btn(i18n.t("admin_joins_btn"), _CB_ADMIN_JOINS),
                 self.tg.btn(i18n.t("admin_list_users"), _CB_ADMIN_LIST),
+                self.tg.btn(i18n.t("admin_add_user"), _CB_ADMIN_ADD),
             ],
-            [self.tg.btn(i18n.t("admin_add_user"), _CB_ADMIN_ADD)],
+            [self.tg.btn(i18n.t("admin_joins_btn"), _CB_ADMIN_JOINS)],
         ]
         kb = self.tg.keyboard(rows)
         self.tg.send_message(chat_id, i18n.t("menu_admin"), reply_markup=kb)
@@ -544,6 +563,16 @@ class CoreMixin:
         if not handle:
             return ""
         return handle if handle.startswith("@") else f"@{handle}"
+
+    def _admin_contact_label(self, chat_id: int = 0) -> str:
+        handle = self._support_handle()
+        if handle:
+            return handle
+        admin_ids = self._admin_ids_for(chat_id) if chat_id else list(self.cfg.telegram_admin_ids)
+        if not admin_ids:
+            return "—"
+        # show numeric Telegram/Soroush admin IDs
+        return "، ".join(timeutil.to_fa_digits(str(a)) for a in admin_ids[:3])
 
     def _send_support(self, chat_id: int) -> None:
         handle = self._support_handle()
@@ -579,6 +608,9 @@ class CoreMixin:
             return
         if data.startswith(_CB_CONNECT_PEER):
             self._send_profile_config(chat_id, user, data[len(_CB_CONNECT_PEER) :])
+            return
+        if data.startswith(_CB_CONNECT_QR_PEER):
+            self._send_profile_qr(chat_id, user, data[len(_CB_CONNECT_QR_PEER) :])
             return
         if data == _CB_BILLING:
             self._show_billing(chat_id, user)
@@ -631,7 +663,7 @@ class CoreMixin:
             return
         if data.startswith(_CB_ADMIN_JOIN_OK) and is_admin:
             try:
-                self._admin_join_approve(chat_id, int(data[len(_CB_ADMIN_JOIN_OK):]))
+                self._admin_join_begin(chat_id, int(data[len(_CB_ADMIN_JOIN_OK) :]))
             except ValueError:
                 pass
             return

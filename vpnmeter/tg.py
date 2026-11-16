@@ -142,11 +142,20 @@ class Telegram:
         return self._call("sendMessage", payload, timeout=self._connect_timeout)
 
     def send_document(
-        self, chat_id: int, file_bytes: bytes, filename: str, caption: str = ""
+        self,
+        chat_id: int,
+        file_bytes: bytes,
+        filename: str,
+        caption: str = "",
+        reply_markup: dict | None = None,
     ) -> dict[str, Any]:
+        import json
+
         files = {"document": (filename, file_bytes, "text/plain")}
         url = f"{self._base}/sendDocument"
-        payload = {"chat_id": chat_id, "caption": caption}
+        payload: dict[str, Any] = {"chat_id": chat_id, "caption": caption}
+        if reply_markup:
+            payload["reply_markup"] = json.dumps(reply_markup)
         try:
             r = self._session.post(
                 url,
@@ -172,11 +181,13 @@ class Telegram:
         caption: str = "",
         reply_markup: dict | None = None,
     ) -> dict[str, Any]:
+        import json
+
         files = {"photo": ("qr.png", photo_bytes, "image/png")}
         url = f"{self._base}/sendPhoto"
         payload: dict[str, Any] = {"chat_id": chat_id, "caption": caption}
         if reply_markup:
-            payload["reply_markup"] = reply_markup
+            payload["reply_markup"] = json.dumps(reply_markup)
         try:
             r = self._session.post(
                 url,
@@ -239,9 +250,16 @@ class Soroush(Telegram):
         return super().send_message(abs(chat_id), text, **kw)
 
     def send_document(
-        self, chat_id: int, file_bytes: bytes, filename: str, caption: str = ""
+        self,
+        chat_id: int,
+        file_bytes: bytes,
+        filename: str,
+        caption: str = "",
+        reply_markup: dict | None = None,
     ) -> dict[str, Any]:
-        return super().send_document(abs(chat_id), file_bytes, filename, caption)
+        return super().send_document(
+            abs(chat_id), file_bytes, filename, caption, reply_markup
+        )
 
     def send_photo(
         self,

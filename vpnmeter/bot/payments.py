@@ -13,7 +13,9 @@ class PaymentsMixin:
     # ── SELF-CONFIRM PAYMENT (single step) ─────────────────────
     def _pay_confirm(self, chat_id: int, user) -> None:
         if not user:
-            self.tg.send_message(chat_id, i18n.t("not_authorized"))
+            self.tg.send_message(
+                chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
+            )
             return
         period = self._oldest_unpaid_period(user.peer_name)
         due = self._lifetime_due(user.peer_name)

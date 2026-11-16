@@ -22,7 +22,9 @@ class UserMixin:
     def _send_home(self, chat_id: int, user) -> None:
         """Active-user home: logo + greeting + status + 2 menu buttons."""
         if not user:
-            self.tg.send_message(chat_id, i18n.t("not_authorized"))
+            self.tg.send_message(
+                chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
+            )
             return
         text = self._home_summary(user)
         kb = self._user_menu_kb()
@@ -127,7 +129,9 @@ class UserMixin:
     # ── CONFIG (دریافت کانفیگ) ───────────────────────────────
     def _show_connect(self, chat_id: int, user) -> None:
         if not user:
-            self.tg.send_message(chat_id, i18n.t("not_authorized"))
+            self.tg.send_message(
+                chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
+            )
             return
         peers = self.db.list_peers_for_owner(user.peer_name)
         if not peers:
@@ -148,16 +152,16 @@ class UserMixin:
     # ── BILLING (مصرف و حساب) ────────────────────────────────
     def _show_billing(self, chat_id: int, user) -> None:
         if not user:
-            self.tg.send_message(chat_id, i18n.t("not_authorized"))
+            self.tg.send_message(
+                chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
+            )
             return
         debt = self._debt_breakdown(user.peer_name)
         lines = [i18n.t("billing_title"), *self._account_report(user.peer_name)]
-        back = self.tg.btn(i18n.t("back"), _CB_BACK)
         rows = []
         if debt["due"] > 0:
-            rows.append([self.tg.btn(i18n.t("billing_pay_btn"), _CB_PAY_PREV), back])
-        else:
-            rows.append([back])
+            rows.append([self.tg.btn(i18n.t("billing_pay_btn"), _CB_PAY_PREV)])
+        markup = self.tg.keyboard(rows) if rows else None
         self.tg.send_message(
-            chat_id, i18n.with_header("\n".join(lines)), reply_markup=self.tg.keyboard(rows)
+            chat_id, i18n.with_header("\n".join(lines)), reply_markup=markup
         )

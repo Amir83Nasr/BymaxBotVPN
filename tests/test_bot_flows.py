@@ -112,16 +112,12 @@ def test_self_confirm_payment_zeroes_debt_in_one_step():
     assert bot._peer_due("amir.nasr", prev) == 0
 
 
-def test_debt_display_shows_calculation_and_update_note():
+def test_user_home_menu_is_compact_like_admin():
     bot = _bot()
-    prev = timeutil.previous_period(timeutil.current_period())
-    bot.db.add_month_delta("amir.nasr-m1", prev, 1024**3, 0)
-    bot._send_home(100, bot.db.get_user(100))
-    text = bot.tg.messages[-1][1]
-    assert "بدهی کل" in text
-    assert "محاسبه" in text
-    assert "بدهی با مصرف" in text
-    assert "آخرین پرداخت" not in text
+    bot._show_menu(100, {"id": 100})
+    assert bot.tg.messages[-1][1] == "🏠 منوی اصلی:"
+    rows = bot.tg.last_markup["inline_keyboard"]
+    assert [b["callback_data"] for row in rows for b in row] == ["cnx", "bill"]
 
 
 def test_billing_report_shows_month_due_and_rate():
@@ -242,7 +238,9 @@ def test_admin_menu_has_three_buttons():
     bot._send_admin_menu(1)
     rows = bot.tg.last_markup["inline_keyboard"]
     assert [b["callback_data"] for row in rows for b in row] == [
-        "a_joins", "a_list", "a_add"
+        "a_list",
+        "a_add",
+        "a_joins",
     ]
 
 
