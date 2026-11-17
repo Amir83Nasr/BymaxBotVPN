@@ -17,7 +17,6 @@ from .callbacks import (
     _CB_ADMIN_LINK_REVOKE,
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
-    _CB_ADMIN_PAY_OWNER,
     _CB_BACK,
     State,
 )
@@ -245,18 +244,15 @@ class AdminMixin:
             [
                 [
                     self.tg.btn(
-                        i18n.t("admin_op_link"), _CB_ADMIN_LINK_OWNER + peer_name[:50]
+                        i18n.t("admin_op_cap"), _CB_ADMIN_CAP_OWNER + peer_name[:50]
                     ),
                     self.tg.btn(
-                        i18n.t("admin_op_cap"), _CB_ADMIN_CAP_OWNER + peer_name[:50]
+                        i18n.t("admin_op_block"), _CB_ADMIN_BLOCK_OWNER + peer_name[:50]
                     ),
                 ],
                 [
                     self.tg.btn(
-                        i18n.t("admin_op_pay"), _CB_ADMIN_PAY_OWNER + peer_name[:50]
-                    ),
-                    self.tg.btn(
-                        i18n.t("admin_op_block"), _CB_ADMIN_BLOCK_OWNER + peer_name[:50]
+                        i18n.t("admin_op_link"), _CB_ADMIN_LINK_OWNER + peer_name[:50]
                     ),
                 ],
                 [self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)],
@@ -280,25 +276,6 @@ class AdminMixin:
         self.tg.send_message(
             chat_id,
             i18n.t("admin_prompt_cap"),
-            reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
-        )
-
-    def _admin_pay_amount(self, chat_id: int, peer_name: str, admin_id: int = 0) -> None:
-        # A3: one-shot — prefill suggested amount = lifetime due
-        due = self._lifetime_due(peer_name)
-        hint = (
-            f"\nبدهی فعلی: {timeutil.to_fa_digits(str(due))} تومان."
-            " همین عدد را بفرستید یا مبلغ دلخواه."
-            if due > 0 else "\nبدهی صفر است. مبلغ دلخواه ثبت می‌شود."
-        )
-        self._state[chat_id] = {
-            "state": State.ADMIN_PAY_AMOUNT,
-            "peer": peer_name,
-            "admin_id": admin_id,
-        }
-        self.tg.send_message(
-            chat_id,
-            i18n.t("admin_prompt_payment_amount") + hint,
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
 

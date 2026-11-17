@@ -26,7 +26,6 @@ from .callbacks import (
     _CB_ADMIN_LINK_REVOKE,
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
-    _CB_ADMIN_PAY_OWNER,
     _CB_BACK,
     _CB_BILLING,
     _CB_CONNECT,
@@ -652,10 +651,6 @@ class CoreMixin:
         if data.startswith(_CB_ADMIN_CAP_OWNER) and is_admin:
             owner = data[len(_CB_ADMIN_CAP_OWNER) :]
             self._admin_cap_set(chat_id, owner)
-            return
-        if data.startswith(_CB_ADMIN_PAY_OWNER) and is_admin:
-            owner = data[len(_CB_ADMIN_PAY_OWNER) :]
-            self._admin_pay_amount(chat_id, owner, from_id)
             return
         if data.startswith(_CB_ADMIN_BLOCK_OWNER) and is_admin:
             owner = data[len(_CB_ADMIN_BLOCK_OWNER) :]

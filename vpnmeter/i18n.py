@@ -156,7 +156,6 @@ STR = {
     "admin_invalid_name": "⚠️ این نام مجاز نیست.\n\nنام دیگری بفرستید (نمونه: ali.01):",
     "admin_name_taken": "⚠️ کاربری با نام «{name}» از قبل وجود دارد.\n\nنام دیگری بفرستید:",
     "admin_prompt_cap": "📈 سقف حجم\n\nسقف حجم این کاربر را به گیگابایت بفرستید.\n\nبرای نامحدود عدد «۰» را ارسال کنید.",
-    "admin_prompt_payment_amount": "💰 ثبت پرداخت\n\nمبلغ پرداختی به تومان را وارد کنید:",
     "admin_invalid_number": "⚠️ فقط عدد وارد کنید.\n\nنمونه: ۵۰",
     "admin_add_ok": "✅ کاربر «{name}» ساخته شد.\n\n📈 سقف: {cap}",
     "admin_add_fail": (
@@ -184,17 +183,10 @@ STR = {
     "admin_ttl_days": "{n} روز",
     "admin_ttl_hours": "{n} ساعت",
     "admin_cap_ok": "✅ سقف ثبت شد\n\n👤 {peer}\n📅 {period}\n📈 {cap} گیگابایت",
-    "admin_payment_ok": "✅ پرداخت ثبت شد\n\n👤 {peer}\n📅 {period}",
-    "admin_payment_notice": (
-        "💰 پرداخت ثبت شد\n\n"
-        "مبلغ: {amount} تومان (توسط مدیر)\n"
-        "💳 بدهی فعلی: {due} تومان"
-    ),
     "admin_no_users": "📭 هیچ کاربری ثبت نشده است.",
     # ── ADMIN / ADD PROFILE ───────────────────────────────────
-    "admin_op_link": "🔗 لینک",
+    "admin_op_link": "🔗 دریافت لینک اتصال",
     "admin_op_cap": "📈 سقف",
-    "admin_op_pay": "💰 پرداخت",
     "admin_op_block": "🚫 مسدود",
     "admin_link_msg_text": (
         "این لینک اختصاصی مدیریت VPN شماست:\n"

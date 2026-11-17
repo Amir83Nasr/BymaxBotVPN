@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import math
 from typing import Any
 
 from .. import i18n, timeutil
@@ -45,9 +44,6 @@ class FlowsMixin:
             return True
         if state == State.ADMIN_CAP_VALUE:
             self._state_cap_value(chat_id, st, text)
-            return True
-        if state == State.ADMIN_PAY_AMOUNT:
-            self._state_pay_amount(chat_id, st, text)
             return True
         return False
 
@@ -221,52 +217,5 @@ class FlowsMixin:
                 period=timeutil.period_label_fa(timeutil.current_period()),
                 cap=cap_label,
             ),
-        )
-        self._state.pop(chat_id, None)
-
-    def _state_pay_amount(self, chat_id: int, st: dict, text: str) -> None:
-        # A3: single question — gb auto-derived from amount
-        amt = timeutil.parse_int_fa(text)
-        if amt is None or amt <= 0:
-            self.tg.send_message(chat_id, i18n.t("admin_invalid_number"))
-            return
-        price = max(1, self.cfg.price_per_gb_toman)
-        gb = math.ceil(amt / price)
-        self.db.add_payment(
-            st["peer"],
-            timeutil.current_period(),
-            amt,
-            gb,
-            st.get("admin_id", 0),
-        )
-        try:
-            self._unblock_if_settled(st["peer"])
-        except Exception:
-            log.exception("event=pay-unblock-error peer=%s", st["peer"])
-        # keep the user's balance transparent when admin records a payment
-        from ..tg import TelegramError
-
-        due = self._debt_breakdown(st["peer"])["due"]
-        for u in self.db.list_users_for_peer(st["peer"]):
-            try:
-                self._notify(
-                    u.telegram_id,
-                    i18n.t(
-                        "admin_payment_notice",
-                        amount=timeutil.format_toman_fa(amt),
-                        due=timeutil.format_toman_fa(due),
-                    ),
-                    self._user_menu_kb(),
-                )
-            except TelegramError:
-                continue
-        self.tg.send_message(
-            chat_id,
-            i18n.t(
-                "admin_payment_ok",
-                peer=st["peer"],
-                period=timeutil.period_label_fa(timeutil.current_period()),
-            )
-            + f" ({timeutil.to_fa_digits(str(gb))} گیگ)",
         )
         self._state.pop(chat_id, None)
