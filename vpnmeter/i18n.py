@@ -129,13 +129,14 @@ STR = {
     "billing_settled": "✅ بدهی فعلی: ۰ تومان — تسویه شده",
     "billing_pay_btn": "💰 پرداخت کردم",
     "usage_history_btn": "📈 تاریخچه مصرف",
-    "usage_history_title": "📈 تاریخچه مصرف (۶ ماه اخیر)",
+    "usage_history_title": "📈 تاریخچه مصرف (تا ۶ ماه اخیر ثبت‌شده)",
     "usage_history_account": "👤 حساب: {name}",
     "usage_history_empty": "ℹ️ هنوز سابقه مصرف ماهانه‌ای ثبت نشده است.",
     "usage_history_row": "• {period}: {gb} گیگابایت{cap}{mark}",
     "usage_history_cap": " / سقف {cap} گیگابایت",
     "usage_history_cap_unlimited": " / سقف نامحدود",
     "usage_history_current": " (ماه جاری)",
+    "usage_history_total": "جمع این بازه: {gb} گیگابایت",
     # ── SELF-CONFIRM PAYMENT ──────────────────────────────────
     "pay_confirmed": (
         "✅ پرداخت ثبت شد\n\n"

@@ -635,12 +635,18 @@ class DB:
                 ).fetchone()
         return int(row["rx"]), int(row["tx"])
 
-    def list_months(self, peer_name: str) -> list[MonthRow]:
+    def list_months(self, peer_name: str, limit: int | None = None) -> list[MonthRow]:
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM months WHERE peer_name=? ORDER BY period DESC",
-                (peer_name,),
-            ).fetchall()
+            if limit is None:
+                rows = self._conn.execute(
+                    "SELECT * FROM months WHERE peer_name=? ORDER BY period DESC",
+                    (peer_name,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM months WHERE peer_name=? ORDER BY period DESC LIMIT ?",
+                    (peer_name, max(0, int(limit))),
+                ).fetchall()
         return [_row_to_month(r) for r in rows]
 
     def finalize_period(self, peer_name: str, period: str) -> None:

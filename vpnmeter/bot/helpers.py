@@ -122,20 +122,23 @@ class HelpersMixin:
 
     def _usage_history_lines(self, peer_name: str, limit: int = 6) -> list[str]:
         """Month-by-month usage lines (most recent first), up to `limit` months."""
-        rows = self.db.list_months(peer_name)[:limit]
+        rows = self.db.list_months(peer_name, limit=limit)
         if not rows:
             return [i18n.t("usage_history_empty")]
         current = timeutil.current_period()
         lines: list[str] = []
+        total_bytes = 0
         for row in rows:
-            used_gb = timeutil.format_gb_fa(row.rx_bytes + row.tx_bytes)
+            used_bytes = row.rx_bytes + row.tx_bytes
+            total_bytes += used_bytes
+            used_gb = timeutil.format_gb_fa(used_bytes)
             if row.cap_gb > 0:
                 cap = i18n.t(
                     "usage_history_cap",
                     cap=timeutil.to_fa_digits(str(row.cap_gb)),
                 )
             else:
-                cap = ""
+                cap = i18n.t("usage_history_cap_unlimited")
             mark = i18n.t("usage_history_current") if row.period == current else ""
             lines.append(
                 i18n.t(
@@ -146,7 +149,28 @@ class HelpersMixin:
                     mark=mark,
                 )
             )
+        lines.append("")
+        lines.append(
+            i18n.t("usage_history_total", gb=timeutil.format_gb_fa(total_bytes))
+        )
         return lines
+
+    def _resolve_admin_peer_name(self, token: str) -> str | None:
+        """Resolve callback peer token to canonical peer name (handles truncation)."""
+        if not token:
+            return None
+        peer = self.db.get_peer(token)
+        if peer is not None:
+            return peer.name
+        matches = [p.name for p in self.db.list_peers() if p.name.startswith(token)]
+        if len(matches) == 1:
+            return matches[0]
+        return None
+
+    @staticmethod
+    def _admin_cb(prefix: str, peer_name: str) -> str:
+        """Build admin callback data within Telegram's 64-byte limit."""
+        return prefix + peer_name[: max(0, 64 - len(prefix))]
 
     def _lifetime_due(self, peer_name: str, *, include_current: bool = True) -> int:
         """All-time unpaid amount. One ceil() over lifetime bytes (no per-month rounding)."""

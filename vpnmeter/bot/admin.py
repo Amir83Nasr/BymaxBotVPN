@@ -74,7 +74,7 @@ class AdminMixin:
             [
                 self.tg.btn(
                     i18n.t("admin_link_revoke_btn"),
-                    _CB_ADMIN_LINK_REVOKE + peer_name[:50],
+                    self._admin_cb(_CB_ADMIN_LINK_REVOKE, peer_name),
                 )
             ]
         ]
@@ -126,10 +126,16 @@ class AdminMixin:
         nav_rows = [
             [
                 self.tg.btn(
-                    i18n.t("admin_link_new_btn"), _CB_ADMIN_LINK_OWNER + peer_name[:50]
+                    i18n.t("admin_link_new_btn"),
+                    self._admin_cb(_CB_ADMIN_LINK_OWNER, peer_name),
                 )
             ],
-            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + peer_name[:50])],
+            [
+                self.tg.btn(
+                    i18n.t("admin_nav_detail"),
+                    self._admin_cb(_CB_ADMIN_OWNER, peer_name),
+                )
+            ],
         ]
         self.tg.send_message(chat_id, text, reply_markup=self.tg.keyboard(nav_rows))
 
@@ -186,7 +192,7 @@ class AdminMixin:
         for _due, _total_bytes, blocked, name in scored:
             icon = "🔴" if blocked else "👤"
             label = f"      {icon}    {name}      "
-            rows.append([self.tg.btn(label, _CB_ADMIN_OWNER + name[:50])])
+            rows.append([self.tg.btn(label, self._admin_cb(_CB_ADMIN_OWNER, name))])
         rows.append([self.tg.btn(i18n.t("back"), _CB_ADMIN)])
         self.tg.send_message(
             chat_id,
@@ -245,19 +251,22 @@ class AdminMixin:
             [
                 [
                     self.tg.btn(
-                        i18n.t("admin_op_cap"), _CB_ADMIN_CAP_OWNER + peer_name[:50]
+                        i18n.t("admin_op_cap"),
+                        self._admin_cb(_CB_ADMIN_CAP_OWNER, peer_name),
                     ),
                     self.tg.btn(
-                        i18n.t("admin_op_block"), _CB_ADMIN_BLOCK_OWNER + peer_name[:50]
+                        i18n.t("admin_op_block"),
+                        self._admin_cb(_CB_ADMIN_BLOCK_OWNER, peer_name),
                     ),
                 ],
                 [
                     self.tg.btn(
                         i18n.t("admin_op_history"),
-                        _CB_ADMIN_USAGE_HISTORY + peer_name[:50],
+                        self._admin_cb(_CB_ADMIN_USAGE_HISTORY, peer_name),
                     ),
                     self.tg.btn(
-                        i18n.t("admin_op_link"), _CB_ADMIN_LINK_OWNER + peer_name[:50]
+                        i18n.t("admin_op_link"),
+                        self._admin_cb(_CB_ADMIN_LINK_OWNER, peer_name),
                     ),
                 ],
                 [self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)],
@@ -272,7 +281,12 @@ class AdminMixin:
             self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         nav_rows = [
-            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + peer_name[:50])],
+            [
+                self.tg.btn(
+                    i18n.t("admin_nav_detail"),
+                    self._admin_cb(_CB_ADMIN_OWNER, peer_name),
+                )
+            ],
         ]
         self._send_link_bundle(chat_id, peer_name, nav_rows)
 

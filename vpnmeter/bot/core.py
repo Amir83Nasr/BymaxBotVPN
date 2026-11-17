@@ -642,28 +642,46 @@ class CoreMixin:
 
         # admin per-owner callbacks
         if data.startswith(_CB_ADMIN_USAGE_HISTORY) and is_admin:
-            owner = data[len(_CB_ADMIN_USAGE_HISTORY) :]
-            self._admin_usage_history(chat_id, owner)
+            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_USAGE_HISTORY) :])
+            if owner:
+                self._admin_usage_history(chat_id, owner)
+            else:
+                self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_OWNER) and is_admin:
-            owner = data[len(_CB_ADMIN_OWNER) :]
-            self._admin_owner_detail(chat_id, owner)
+            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_OWNER) :])
+            if owner:
+                self._admin_owner_detail(chat_id, owner)
+            else:
+                self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_LINK_OWNER) and is_admin:
-            owner = data[len(_CB_ADMIN_LINK_OWNER) :]
-            self._admin_link_issue(chat_id, owner)
+            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_LINK_OWNER) :])
+            if owner:
+                self._admin_link_issue(chat_id, owner)
+            else:
+                self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_LINK_REVOKE) and is_admin:
-            owner = data[len(_CB_ADMIN_LINK_REVOKE) :]
-            self._admin_link_revoke(chat_id, owner)
+            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_LINK_REVOKE) :])
+            if owner:
+                self._admin_link_revoke(chat_id, owner)
+            else:
+                self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_CAP_OWNER) and is_admin:
-            owner = data[len(_CB_ADMIN_CAP_OWNER) :]
-            self._admin_cap_set(chat_id, owner)
+            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_CAP_OWNER) :])
+            if owner:
+                self._admin_cap_set(chat_id, owner)
+            else:
+                self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_BLOCK_OWNER) and is_admin:
-            owner = data[len(_CB_ADMIN_BLOCK_OWNER) :]
-            self._admin_block_toggle(chat_id, owner)
+            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_BLOCK_OWNER) :])
+            if owner:
+                self._admin_block_toggle(chat_id, owner)
+            else:
+                self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_JOIN_OK) and is_admin:
             try:
