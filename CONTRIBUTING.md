@@ -27,7 +27,6 @@ Git hooks in `.githooks/`:
 ## Local Development
 
 ```bash
-make dev                # both platforms, temporary/scratch data
 make dev-telegram       # Telegram only
 make dev-soroush        # Soroush only
 ```

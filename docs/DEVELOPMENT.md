@@ -24,24 +24,22 @@ Hooks:
 ### Development mode (no real PiVPN/wg)
 
 ```bash
-make dev
-# or separately
 make dev-telegram
 make dev-soroush
 ```
 
 - `make dev*` uses `scripts/dev_watch.py` for hot reload.
-- Dev mode uses fake PiVPN/wg integration and scratch/local data (`DEV_DIR`, defaults to `.devdata/` for split dev targets).
+- Dev mode uses fake PiVPN/wg integration and scratch/local data (`DEV_DIR`, defaults to `data/dev/`).
 - Without `make`: `uv run python -m vpnmeter dev` (per project CLI behavior).
 
 ### Local "production-like" runs
 
 ```bash
-make production
 make production-telegram
 make production-soroush
 # or directly
-uv run python -m vpnmeter
+uv run python -m vpnmeter --platform telegram
+uv run python -m vpnmeter --platform soroush --no-meter
 ```
 
 These runs read `.env` and require real dependencies/credentials (tokens, system access, PiVPN/wg as applicable).

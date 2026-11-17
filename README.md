@@ -134,17 +134,23 @@ uv run python -m vpnmeter --platform soroush --no-meter
 ## Local development
 
 ```bash
-make dev                # both platforms, hot reload, fake pivpn + scratch DB
-make dev-telegram       # Telegram only (shared .devdata DB, metering on)
-make dev-soroush        # Soroush only (shared .devdata DB, no metering)
-make production         # both platforms, real pivpn/wg, reads .env
-make production-telegram
-make production-soroush
+make dev-telegram       # Telegram only (hot reload, fake pivpn, metering on)
+make dev-soroush        # Soroush only (hot reload, fake pivpn, no metering)
+make production-telegram  # Telegram only, real pivpn/wg, reads .env
+make production-soroush   # Soroush only, real pivpn/wg, reads .env
+make clean              # drop caches (pytest/ruff/__pycache__), keeps data/
 ```
 
-`make dev-telegram` and `make dev-soroush` point `DEV_DIR` at `.devdata/`
-(git-ignored) so both processes see the same seeded users/peers. Plain
-`make dev` keeps using a fresh throwaway dir.
+There is no combined "both platforms" target: each platform runs in its own
+process. All local state lives in the git-ignored `data/` root, split by role:
+
+- `data/dev/` — dev DB + offset state, shared by both dev targets (`DEV_DIR`)
+  so the Telegram and Soroush processes see the same seeded users/peers.
+- `data/prod/` — production-like DB + offset state for the `make production-*`
+  targets (`DATA_DIR`, overridable from the shell for a server-side run).
+
+The systemd service keeps using `DATA_DIR` from `.env`
+(`/var/lib/vpn-metering` by default), and `make clean` never touches `data/`.
 
 Or without make:
 

@@ -8,15 +8,24 @@
   and `METER_ENABLED=0|1` (CLI shortcuts `--platform` / `--no-meter`).
   `make dev-telegram`, `make dev-soroush`, `make production-telegram` and
   `make production-soroush` were added; the split dev targets share a
-  git-ignored `.devdata/` DB via `DEV_DIR`. `SPLIT_PLATFORMS=1` installs an
+  git-ignored `data/dev/` DB via `DEV_DIR`. `SPLIT_PLATFORMS=1` installs an
   optional `deploy/vpn-metering-soroush.service` unit. Only one process
   should keep `METER_ENABLED=1` so billing notices are never duplicated.
+- `make clean` removes caches and build artifacts (`.pytest_cache`,
+  `.ruff_cache`, `.mypy_cache`, `__pycache__`, `*.py[co]`, `build/`, `dist/`)
+  without touching `data/`.
 - **Monthly usage history:** users can view month-by-month usage (up to the
   last 6 recorded months) from **حساب من**, and admins can view the same
   history for a user from the user detail view.
 
 ### Changed
 
+- **Local run targets:** the combined `make dev` / `make production` targets
+  are gone; only the per-platform ones remain, grouped under Development /
+  Production / Maintenance in `make help`. Local state now lives under a single
+  `data/` root split by role — `data/dev/` for the dev targets and
+  `data/prod/` for the `make production-*` targets — instead of a separate
+  `.devdata/` directory.
 - **Env naming:** platform-specific variables are now prefixed so the two
   platforms are unambiguous — `BOT_TOKEN`, `ADMIN_IDS`, `PROXY_URL`,
   `SUPPORT_HANDLE` and `STATE_PATH` become `TELEGRAM_BOT_TOKEN`,

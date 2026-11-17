@@ -5,7 +5,6 @@
 *.db-journal
 vpnmeter.state
 data/
-.devdata/
 
 # ─── LOGS / HISTORY / TELEMETRY ───────────────────────────
 *.log
