@@ -14,18 +14,21 @@ Persian-language UI using `getUpdates` long-polling.
 - **Metering**: samples `wg show all dump` every minute, converts cumulative
   counters into per-month deltas (handles counter resets), stores in SQLite.
 - **Billing**: 10,000 Toman per GiB (configurable), monthly cycle on day 1
-  (configurable). The account view splits month → monthly usage → monthly cost,
-  then a separator, then total cost (this month + carried over), payments and
-  current debt with the last payment. The same report is sent in the monthly
-  notice; it updates as soon as usage or payments change.
+  (configurable). The account view shows current-month usage/cost and the
+  lifetime due, with one-tap payment confirmation. A monthly notice is sent with
+  the same account summary.
+- **Usage history**: users can view month-by-month usage history (up to the last
+  6 recorded months) from **حساب من**; admins can open the same history per user
+  from the user detail view.
 - **Pay-before-continue** (optional): users with unpaid lifetime dues can be
   auto-blocked until a payment is recorded.
 - **Admin panel** (Persian): review join requests, list users, add user; per
-  user: record payment, set cap, block/unblock, issue invite link.
+  user: set cap, block/unblock, issue/revoke invite link, and view usage history.
 - **Self-service join**: an unbound user taps one button; the bot derives a peer
   name from their id and an admin approves or rejects it.
-- **User panel**: two buttons — config file + QR, and account (usage, debt,
-  one-tap payment confirmation). Support handle is shown in the home summary.
+- **User panel**: two main actions — receive connection config/QR and view account
+  (usage, debt, payment confirmation, usage history). Support handle is shown in
+  the home summary.
 - **Ephemeral access links**: admin generates a single-use `https://t.me/<bot>?start=<token>`;
   the user opens it once to bind their Telegram account to their peer.
 - **Bounded DB**: usage audit points older than 7 days are pruned weekly.
@@ -144,10 +147,13 @@ make production-soroush
 Or without make:
 
 ```bash
-uv sync && uv run pytest -q
+uv sync
+uv run pytest -q
+uv run ruff check .
 ```
 
-Tests are fully offline (fakes for pivpn/wg, temp SQLite).
+Tests are fully offline (fakes for pivpn/wg, temp SQLite). For contribution
+workflow and coding rules, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Demo seed (`python -m vpnmeter dev`, `SEED_USERS=<raw_id>:<peer>`), ۱۰ کاربر:
 
@@ -204,4 +210,5 @@ Brand assets live in `public/` (`icons/` SVG + `images/` PNG: logo, icon, banner
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Changelog](docs/CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md)
 - [Licence](licence.md)
