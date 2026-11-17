@@ -18,6 +18,14 @@ Persian-language Telegram bot that manages a PiVPN/WireGuard server (brand: با
 - Keep `ruff` clean (`E`, `F`, `I`, `UP`, `B`; `E501` off for Persian strings). Prefer modern stdlib (3.10+) over new deps.
 - Before pushing a version tag, bump the version in both `pyproject.toml` (`version =`) and `vpnmeter/__init__.py` (`__version__`) so they match, and add a matching entry on top of `CHANGELOG.md` — no tag push with a stale changelog or mismatched version.
 
+## Git
+
+- Never run `git commit`, `git push`, or `git tag` unless the user explicitly asked for it in the current session. Prepare and report the changes (files, diff summary, suggested message) and wait for approval.
+
+## Docs
+
+- All documentation must be written in English: `docs/`, `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, and any new `.md` file. Persian belongs only in user-facing bot strings in `vpnmeter/i18n.py`.
+
 ## Conventions
 
 - Python 3.10+ (matches head server). No runtime deps beyond `requests`.
