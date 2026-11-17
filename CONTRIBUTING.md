@@ -67,10 +67,12 @@ uv run pytest -q
 
 - `vpnmeter/` — کد اصلی ربات
 - `tests/` — تست‌های pytest (آفلاین)
-- `scripts/` — اسکریپت‌های نصب/نگهداری
+- `scripts/` — اسکریپت‌های نصب/نگهداری و ابزارهای توسعه
 - `deploy/` — فایل‌های systemd، sudoers و نمونه env
-- `docs/` — مستندات معماری و تغییرات
+- `docs/` — مستندات معماری، توسعه و استقرار (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `DEPLOYMENT.md`)
 - `public/` — دارایی‌های برند
+- `CHANGELOG.md` — تاریخچه تغییرات
+- `LICENSE.md` — مجوز پروژه
 
 ## روند ارسال تغییرات
 

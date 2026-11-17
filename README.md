@@ -56,10 +56,12 @@ vpnmeter/         # all source (one package; runtime deps: requests + segno)
   i18n.py         # all Persian strings
   timeutil.py     # Asia/Tehran periods, byte formatting
   links.py        # ephemeral token issuance
-  owners.py       # peer name -> owner grouping
-docs/             # ARCHITECTURE.md, CHANGELOG.md, deploy/ (systemd unit, sudoers)
-scripts/          # install.sh / uninstall.sh / generate_links.py / setup-hooks.sh
+  log.py          # logging setup
+  dev.py          # local dev helpers / fake wiring
+docs/             # architecture and development docs
+scripts/          # install/uninstall, dev watch, link generation, hooks
 tests/            # offline tests (no network, no sudo)
+deploy/           # systemd units, sudoers, env example
 public/           # brand assets (icons/ SVG + images/ PNG: logo, icon, banner)
 ```
 
@@ -209,6 +211,8 @@ Brand assets live in `public/` (`icons/` SVG + `images/` PNG: logo, icon, banner
 ## Docs
 
 - [Architecture](docs/ARCHITECTURE.md)
+- [Development](docs/DEVELOPMENT.md)
+- [Deployment](docs/DEPLOYMENT.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
-- [Licence](licence.md)
+- [License](LICENSE.md)

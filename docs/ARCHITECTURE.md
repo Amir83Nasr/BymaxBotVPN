@@ -35,7 +35,6 @@ and counters. `PLATFORM=telegram|soroush` runs either side as its own process
 | `vpnmeter/pivpn.py` | audited subprocess wrapper, pure parsers |
 | `vpnmeter/meter.py` | sampling, deltas, rollover, blocking |
 | `vpnmeter/tg.py` | thin Bot API client (`requests` only) |
-| `vpnmeter/owners.py` | peer name → `owner_id` grouping |
 | `vpnmeter/timeutil.py` | Jalali `Asia/Tehran` periods `YYYY-MM`, FA formatting |
 | `vpnmeter/links.py` | opaque single-use `?start=<token>` |
 | `vpnmeter/i18n.py` | all Persian strings |
