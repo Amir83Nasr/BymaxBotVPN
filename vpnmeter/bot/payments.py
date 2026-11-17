@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from .. import i18n, timeutil
-from .callbacks import _CB_CONNECT
+from .callbacks import _CB_BILLING, _CB_CONNECT
 
 log = logging.getLogger(__name__)
 
@@ -45,7 +45,12 @@ class PaymentsMixin:
                     date=timeutil.day_label_fa(last["recorded_at"]) if last else "—",
                 ),
                 reply_markup=self.tg.keyboard(
-                    [[self.tg.btn(i18n.t("menu_config"), _CB_CONNECT)]]
+                    [
+                        [
+                            self.tg.btn(i18n.t("menu_config"), _CB_CONNECT),
+                            self.tg.btn(i18n.t("menu_account"), _CB_BILLING),
+                        ]
+                    ]
                 ),
             )
         except Exception:

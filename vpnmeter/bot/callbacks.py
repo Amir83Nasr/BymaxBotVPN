@@ -9,6 +9,7 @@ _CB_CONNECT = "cnx"  # دریافت فایل اتصال
 _CB_CONNECT_PEER = "cnx<"  # فایل اتصال حساب
 _CB_CONNECT_QR_PEER = "cnq<"  # دریافت QR حساب
 _CB_BILLING = "bill"  # حساب من
+_CB_USAGE_HISTORY = "uh"  # تاریخچه مصرف کاربر
 _CB_PAY_PREV = "ppv"  # پرداخت کردم (یک مرحله)
 # Admin menu: join requests / users / add user
 _CB_ADMIN = "adm"
@@ -18,6 +19,7 @@ _CB_ADMIN_CAP_OWNER = "a_cp<"
 _CB_ADMIN_LINK_OWNER = "a_lp<"
 _CB_ADMIN_LINK_REVOKE = "a_lr<"
 _CB_ADMIN_BLOCK_OWNER = "a_bp<"
+_CB_ADMIN_USAGE_HISTORY = "a_uh<"
 _CB_ADMIN_OWNER = "a_ow<"
 _CB_JOIN_REQ = "join"
 _CB_ADMIN_JOINS = "a_joins"

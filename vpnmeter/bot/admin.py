@@ -17,6 +17,7 @@ from .callbacks import (
     _CB_ADMIN_LINK_REVOKE,
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
+    _CB_ADMIN_USAGE_HISTORY,
     _CB_BACK,
     State,
 )
@@ -252,6 +253,10 @@ class AdminMixin:
                 ],
                 [
                     self.tg.btn(
+                        i18n.t("admin_op_history"),
+                        _CB_ADMIN_USAGE_HISTORY + peer_name[:50],
+                    ),
+                    self.tg.btn(
                         i18n.t("admin_op_link"), _CB_ADMIN_LINK_OWNER + peer_name[:50]
                     ),
                 ],
@@ -296,6 +301,19 @@ class AdminMixin:
             self._admin_owner_detail(chat_id, peer_name)
         except PivpnError as e:
             self.tg.send_message(chat_id, f"{e}")
+
+    def _admin_usage_history(self, chat_id: int, peer_name: str) -> None:
+        peer = self.db.get_peer(peer_name)
+        if peer is None:
+            self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
+            return
+        lines = [
+            i18n.t("usage_history_title"),
+            i18n.t("usage_history_account", name=peer.name),
+            "",
+            *self._usage_history_lines(peer_name),
+        ]
+        self.tg.send_message(chat_id, i18n.with_header("\n".join(lines)))
 
     def _admin_joins_list(self, chat_id: int) -> None:
         pending = self.db.list_pending_joins()

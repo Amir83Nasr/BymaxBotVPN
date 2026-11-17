@@ -72,7 +72,7 @@ STR = {
     ),
     "link_bound": "✅ اتصال برقرار شد\n\nحساب شما با موفقیت به «{peer}» متصل شد.",
     # ── USER MENU (2 buttons) ─────────────────────────────────
-    "menu_config": "⚙️ دریافت فایل کانفیگ",
+    "menu_config": "⚙️ دریافت کانفیگ",
     "menu_config_qr": "🔳 دریافت QR کد",
     "menu_account": "📊 حساب من",
     "menu_hint": "🏠 منوی اصلی:",
@@ -128,6 +128,14 @@ STR = {
     "billing_current_due": "💳 بدهی فعلی: {amount} تومان",
     "billing_settled": "✅ بدهی فعلی: ۰ تومان — تسویه شده",
     "billing_pay_btn": "💰 پرداخت کردم",
+    "usage_history_btn": "📈 تاریخچه مصرف",
+    "usage_history_title": "📈 تاریخچه مصرف (۶ ماه اخیر)",
+    "usage_history_account": "👤 حساب: {name}",
+    "usage_history_empty": "ℹ️ هنوز سابقه مصرف ماهانه‌ای ثبت نشده است.",
+    "usage_history_row": "• {period}: {gb} گیگابایت{cap}{mark}",
+    "usage_history_cap": " / سقف {cap} گیگابایت",
+    "usage_history_cap_unlimited": " / سقف نامحدود",
+    "usage_history_current": " (ماه جاری)",
     # ── SELF-CONFIRM PAYMENT ──────────────────────────────────
     "pay_confirmed": (
         "✅ پرداخت ثبت شد\n\n"
@@ -186,6 +194,7 @@ STR = {
     "admin_no_users": "📭 هیچ کاربری ثبت نشده است.",
     # ── ADMIN / ADD PROFILE ───────────────────────────────────
     "admin_op_link": "🔗 دریافت لینک اتصال",
+    "admin_op_history": "📈 تاریخچه مصرف",
     "admin_op_cap": "📈 سقف",
     "admin_op_block": "🚫 مسدود",
     "admin_link_msg_text": (

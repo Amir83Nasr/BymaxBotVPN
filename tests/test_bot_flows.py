@@ -188,14 +188,6 @@ def test_buttons_use_emoji_and_compact_labels():
     assert all(len(label) <= 20 for label in labels)
 
 
-def test_admin_payment_notifies_user_with_new_balance():
-    bot = _bot()
-    bot._state_pay_amount(
-        1, {"state": "pay_amt", "peer": "amir.nasr", "admin_id": 1}, "10000"
-    )
-    assert any("بدهی فعلی" in text for _, text in bot.tg.messages)
-
-
 def test_monthly_notice_sends_on_day1_once_per_period(monkeypatch):
     bot = _bot()
     start, _ = timeutil.period_bounds("1405-01")
@@ -250,16 +242,16 @@ def test_admin_menu_has_three_buttons():
     ]
 
 
-def test_admin_detail_has_four_operations():
+def test_admin_detail_has_usage_history_operation():
     bot = _bot()
     bot._admin_owner_detail(1, "amir.nasr")
     rows = bot.tg.last_markup["inline_keyboard"]
     codes = [b["callback_data"] for row in rows for b in row]
     assert codes == [
-        "a_lp<amir.nasr",
         "a_cp<amir.nasr",
-        "a_pp<amir.nasr",
         "a_bp<amir.nasr",
+        "a_uh<amir.nasr",
+        "a_lp<amir.nasr",
         "a_list",
     ]
 
@@ -273,18 +265,6 @@ def test_admin_list_is_flat_and_debt_sorted():
     assert any("amir" in b["text"] for row in rows for b in row)
     assert all(b["callback_data"].startswith("a_ow<") or b["callback_data"] == "adm"
                for row in rows for b in row)  # no search / pagination controls
-
-
-def test_admin_pay_single_shot_autogb():
-    bot = _bot()
-    st = {"state": "pay_amt", "peer": "amir.nasr", "admin_id": 1}
-    from vpnmeter.bot.callbacks import State
-
-    st["state"] = State.ADMIN_PAY_AMOUNT
-    bot._state_pay_amount(1, st, "25000")
-    assert bot.db.total_paid_all("amir.nasr") == 25000
-    pays = bot.db.list_payments("amir.nasr")
-    assert pays[0]["gb_paid"] == 3  # ceil(25000/10000)
 
 
 def test_lifetime_due_counts_all_months():

@@ -120,6 +120,34 @@ class HelpersMixin:
         )
         return lines
 
+    def _usage_history_lines(self, peer_name: str, limit: int = 6) -> list[str]:
+        """Month-by-month usage lines (most recent first), up to `limit` months."""
+        rows = self.db.list_months(peer_name)[:limit]
+        if not rows:
+            return [i18n.t("usage_history_empty")]
+        current = timeutil.current_period()
+        lines: list[str] = []
+        for row in rows:
+            used_gb = timeutil.format_gb_fa(row.rx_bytes + row.tx_bytes)
+            if row.cap_gb > 0:
+                cap = i18n.t(
+                    "usage_history_cap",
+                    cap=timeutil.to_fa_digits(str(row.cap_gb)),
+                )
+            else:
+                cap = ""
+            mark = i18n.t("usage_history_current") if row.period == current else ""
+            lines.append(
+                i18n.t(
+                    "usage_history_row",
+                    period=timeutil.period_label_fa(row.period),
+                    gb=used_gb,
+                    cap=cap,
+                    mark=mark,
+                )
+            )
+        return lines
+
     def _lifetime_due(self, peer_name: str, *, include_current: bool = True) -> int:
         """All-time unpaid amount. One ceil() over lifetime bytes (no per-month rounding)."""
         return self._debt_breakdown(peer_name)["due"]

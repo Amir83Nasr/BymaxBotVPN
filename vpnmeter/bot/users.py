@@ -10,6 +10,7 @@ from .callbacks import (
     _CB_BILLING,
     _CB_CONNECT,
     _CB_PAY_PREV,
+    _CB_USAGE_HISTORY,
 )
 
 log = logging.getLogger(__name__)
@@ -166,7 +167,23 @@ class UserMixin:
         rows = []
         if debt["due"] > 0:
             rows.append([self.tg.btn(i18n.t("billing_pay_btn"), _CB_PAY_PREV)])
-        markup = self.tg.keyboard(rows) if rows else None
+        rows.append([self.tg.btn(i18n.t("usage_history_btn"), _CB_USAGE_HISTORY)])
         self.tg.send_message(
-            chat_id, i18n.with_header("\n".join(lines)), reply_markup=markup
+            chat_id, i18n.with_header("\n".join(lines)), reply_markup=self.tg.keyboard(rows)
         )
+
+    def _show_usage_history(self, chat_id: int, user) -> None:
+        if not user:
+            self.tg.send_message(
+                chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
+            )
+            return
+        peer = self.db.get_peer(user.peer_name)
+        account_name = peer.name if peer else user.peer_name
+        lines = [
+            i18n.t("usage_history_title"),
+            i18n.t("usage_history_account", name=account_name),
+            "",
+            *self._usage_history_lines(user.peer_name),
+        ]
+        self.tg.send_message(chat_id, i18n.with_header("\n".join(lines)))

@@ -26,6 +26,7 @@ from .callbacks import (
     _CB_ADMIN_LINK_REVOKE,
     _CB_ADMIN_LIST,
     _CB_ADMIN_OWNER,
+    _CB_ADMIN_USAGE_HISTORY,
     _CB_BACK,
     _CB_BILLING,
     _CB_CONNECT,
@@ -33,6 +34,7 @@ from .callbacks import (
     _CB_CONNECT_QR_PEER,
     _CB_JOIN_REQ,
     _CB_PAY_PREV,
+    _CB_USAGE_HISTORY,
 )
 
 log = logging.getLogger(__name__)
@@ -614,6 +616,9 @@ class CoreMixin:
         if data == _CB_BILLING:
             self._show_billing(chat_id, user)
             return
+        if data == _CB_USAGE_HISTORY:
+            self._show_usage_history(chat_id, user)
+            return
         if data == _CB_JOIN_REQ:
             self._join_begin(chat_id, cq.get("from", {}))
             return
@@ -636,6 +641,10 @@ class CoreMixin:
             return
 
         # admin per-owner callbacks
+        if data.startswith(_CB_ADMIN_USAGE_HISTORY) and is_admin:
+            owner = data[len(_CB_ADMIN_USAGE_HISTORY) :]
+            self._admin_usage_history(chat_id, owner)
+            return
         if data.startswith(_CB_ADMIN_OWNER) and is_admin:
             owner = data[len(_CB_ADMIN_OWNER) :]
             self._admin_owner_detail(chat_id, owner)
