@@ -9,7 +9,7 @@ Persian-language Telegram bot that manages a PiVPN/WireGuard server (brand: با
 - `scripts/` — deployment + maintenance helpers
 - `docs/` — ARCHITECTURE.md, CHANGELOG.md
 - `deploy/` — systemd unit, sudoers, env.example
-- `public/` — brand assets (icons/ SVG + images/ PNG)
+- `assets/` — brand assets (icons/ SVG + images/ PNG)
 
 ## Tooling
 

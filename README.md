@@ -1,4 +1,4 @@
-<img alt="Bymax banner" src="public/icons/banner.svg" width="640">
+<img alt="Bymax banner" src="assets/icons/banner.svg" width="640">
 
 # Bymax Bot VPN
 
@@ -62,7 +62,7 @@ docs/             # architecture and development docs
 scripts/          # install/uninstall, dev watch, link generation, hooks
 tests/            # offline tests (no network, no sudo)
 deploy/           # systemd units, sudoers, env example
-public/           # brand assets (icons/ SVG + images/ PNG: logo, icon, banner)
+assets/          # brand assets (icons/ SVG + images/ PNG: logo, icon, banner)
 ```
 
 Architecture: see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -204,9 +204,9 @@ both are set.
 | `DB_PATH`                | `$DATA_DIR/vpn_metering.db` | SQLite database                                       |
 | `TELEGRAM_STATE_PATH`    | `$DATA_DIR/offset.state` | Telegram `getUpdates` offset                            |
 | `SOROUSH_STATE_PATH`     | `$DATA_DIR/offset.soroush.state` | Soroush offset                                   |
-| `BRAND_LOGO_PATH`        | `public/images/logo.png` | Logo photo sent with /start welcome (empty = text only) |
+| `BRAND_LOGO_PATH`        | `assets/images/logo.png` | Logo photo sent with /start welcome (empty = text only) |
 
-Brand assets live in `public/` (`icons/` SVG + `images/` PNG: logo, icon, banner).
+Brand assets live in `assets/` (`icons/` SVG + `images/` PNG: logo, icon, banner).
 
 ## Docs
 

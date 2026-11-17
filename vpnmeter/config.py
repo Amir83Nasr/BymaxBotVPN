@@ -216,7 +216,7 @@ class Config:
             cap_default_gb=_env_int("CAP_DEFAULT_GB", 0),
             meter_interval_sec=_env_int("METER_INTERVAL_SEC", 60),
             ephemeral_ttl_hours=_env_int("EPHEMERAL_TTL_HOURS", 168),
-            brand_logo_path=_env("BRAND_LOGO_PATH", "public/images/logo.png"),
+            brand_logo_path=_env("BRAND_LOGO_PATH", "assets/images/logo.png"),
             log_level=_env("LOG_LEVEL", "INFO").upper(),
             platform=platform,
             meter_enabled=_env("METER_ENABLED", "1") == "1",

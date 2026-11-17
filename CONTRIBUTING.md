@@ -70,7 +70,7 @@ uv run pytest -q
 - `scripts/` — اسکریپت‌های نصب/نگهداری و ابزارهای توسعه
 - `deploy/` — فایل‌های systemd، sudoers و نمونه env
 - `docs/` — مستندات معماری، توسعه و استقرار (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `DEPLOYMENT.md`)
-- `public/` — دارایی‌های برند
+- `assets/` — دارایی‌های برند
 - `CHANGELOG.md` — تاریخچه تغییرات
 - `LICENSE.md` — مجوز پروژه
 
