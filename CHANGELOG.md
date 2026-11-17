@@ -11,6 +11,9 @@
   git-ignored `.devdata/` DB via `DEV_DIR`. `SPLIT_PLATFORMS=1` installs an
   optional `deploy/vpn-metering-soroush.service` unit. Only one process
   should keep `METER_ENABLED=1` so billing notices are never duplicated.
+- **Monthly usage history:** users can view month-by-month usage (up to the
+  last 6 recorded months) from **حساب من**, and admins can view the same
+  history for a user from the user detail view.
 
 ### Changed
 
@@ -25,3 +28,13 @@
   Telegram / Soroush / shared / paths sections. The duplicate root
   `.env.example` is gone; `scripts/install.sh` validates the new names (and
   still accepts the old ones).
+- **Usage history display:** clarified history scope as recorded months, show
+  cap/unlimited per month, and append a total for the displayed range.
+- **Docs:** refreshed `README.md` and added `CONTRIBUTING.md`.
+
+### Fixed
+
+- **Usage history queries:** fetch month history with a DB-level `LIMIT`
+  instead of loading all months first.
+- **Admin callbacks:** build per-user callback data within Telegram's 64-byte
+  limit and safely resolve truncated/short peer tokens to the correct user.

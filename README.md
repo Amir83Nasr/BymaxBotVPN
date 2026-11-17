@@ -209,6 +209,6 @@ Brand assets live in `public/` (`icons/` SVG + `images/` PNG: logo, icon, banner
 ## Docs
 
 - [Architecture](docs/ARCHITECTURE.md)
-- [Changelog](docs/CHANGELOG.md)
+- [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 - [Licence](licence.md)

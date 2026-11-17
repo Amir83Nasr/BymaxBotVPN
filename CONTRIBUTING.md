@@ -84,7 +84,7 @@ uv run pytest -q
 قبل از push کردن تگ نسخه:
 
 - نسخه را در `pyproject.toml` (`version =`) و `vpnmeter/__init__.py` (`__version__`) هماهنگ کنید.
-- یک ورودی متناظر در ابتدای `docs/CHANGELOG.md` اضافه کنید.
+- یک ورودی متناظر در ابتدای `CHANGELOG.md` اضافه کنید.
 - تگ نسخه را با changelog/version ناهماهنگ push نکنید.
 
 ## گزارش باگ و پیشنهاد ویژگی
