@@ -14,6 +14,12 @@
 - `make clean` removes caches and build artifacts (`.pytest_cache`,
   `.ruff_cache`, `.mypy_cache`, `__pycache__`, `*.py[co]`, `build/`, `dist/`)
   without touching `data/`.
+- **GitLab CI:** `.gitlab-ci.yml` runs the same gates as the GitHub Actions
+  workflow (ruff, pytest, `bash -n` on the deploy scripts) for the GitLab
+  remote, and publishes a release from `CHANGELOG.md` on `v*` tags.
+- **Release notes:** `scripts/changelog_notes.sh <tag>` extracts the section
+  for a tag from `CHANGELOG.md` (both CI systems use it), so the notes can be
+  previewed locally before tagging.
 - **Monthly usage history:** users can view month-by-month usage (up to the
   last 6 recorded months) from **حساب من**, and admins can view the same
   history for a user from the user detail view.
@@ -43,6 +49,11 @@
 
 ### Fixed
 
+- **Release workflow:** `.github/workflows/release.yml` read notes from
+  `docs/CHANGELOG.md`, a path that disappeared when the changelog moved to the
+  repo root, so every `v*` tag release failed. Notes now come from
+  `scripts/changelog_notes.sh` against `CHANGELOG.md`, and fall back to the
+  `## Unreleased` section (with a warning) when no per-version section exists.
 - **Usage history queries:** fetch month history with a DB-level `LIMIT`
   instead of loading all months first.
 - **Admin callbacks:** build per-user callback data within Telegram's 64-byte

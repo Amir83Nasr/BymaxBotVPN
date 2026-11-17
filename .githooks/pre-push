@@ -6,3 +6,4 @@ uv run pytest -q
 
 bash -n scripts/install.sh
 bash -n scripts/uninstall.sh
+bash -n scripts/changelog_notes.sh

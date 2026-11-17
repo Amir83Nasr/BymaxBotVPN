@@ -85,8 +85,17 @@ uv run pytest -q
 Before pushing a version tag:
 
 - Update the version in both `pyproject.toml` (`version =`) and `vpnmeter/__init__.py` (`__version__`) so they match.
-- Add a matching entry at the top of `CHANGELOG.md`.
+- Add a matching entry at the top of `CHANGELOG.md` — a `## [x.y.z] - YYYY-MM-DD` heading with the `## Unreleased` items moved under it.
 - Do not push a version tag with a stale changelog or mismatched versions.
+
+Release notes are extracted from `CHANGELOG.md` by `scripts/changelog_notes.sh`, which both the GitHub (`release.yml`) and GitLab (`release` job) pipelines call on a `v*` tag. Preview them locally first:
+
+```bash
+scripts/changelog_notes.sh v1.2.3      # prints the section for the tag
+git tag -a v1.2.3 -m "v1.2.3" && git push origin v1.2.3
+```
+
+If the changelog has no section for the tag version yet, the script falls back to `## Unreleased` and warns on stderr; it fails only when there are no notes at all.
 
 ## Bug Reports and Feature Requests
 
