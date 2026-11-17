@@ -26,3 +26,4 @@ Persian-language Telegram bot that manages a PiVPN/WireGuard server (brand: با
 - All Persian strings live in `vpnmeter/i18n.py`.
 - All money math uses integer toman (no floats).
 - All subprocess calls use a fixed allowlist of args (no `shell=True`).
+- User-facing message/caption layout: separate sections with a single blank line (no dash/line separators like `────`). Typical structure: branded header (e.g. `🤖 بایمکس | Bymax`), a blank line, the main/content section (account, file/QR type, etc.), and—only when needed—a blank line followed by a short, concise explanation/footer. Keep footer text minimal; omit it when not needed (e.g. QR captions).
