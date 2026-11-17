@@ -1,74 +1,74 @@
 # Development Guide
 
-این سند نکات عملی توسعه محلی Bymax Bot VPN را جمع‌بندی می‌کند. برای قواعد مشارکت، تست و استانداردهای کدنویسی به [CONTRIBUTING.md](../CONTRIBUTING.md) مراجعه کنید.
+This document covers practical local development for Bymax Bot VPN. For contribution workflow, coding rules, and review expectations, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-## پیش‌نیازها
+## Prerequisites
 
 - Python 3.10+
 - [uv](https://docs.astral.sh/uv/)
 - Git
 
-## راه‌اندازی سریع
+## Quick Setup
 
 ```bash
 uv sync
 ./scripts/setup-hooks.sh
 ```
 
-هوک‌ها:
-- `pre-commit`: اجرای `uv run ruff check --fix .`
-- `pre-push`: اجرای تست‌ها و بررسی سینتکس اسکریپت‌ها (`bash -n`)
+Hooks:
+- `pre-commit`: runs `uv run ruff check --fix .`
+- `pre-push`: runs tests and shell syntax checks for scripts (`bash -n`)
 
-## اجرای محلی
+## Running Locally
 
-### حالت توسعه (بدون PiVPN/wg واقعی)
+### Development mode (no real PiVPN/wg)
 
 ```bash
 make dev
-# یا جداگانه
+# or separately
 make dev-telegram
 make dev-soroush
 ```
 
-- `make dev*` از `scripts/dev_watch.py` برای hot-reload استفاده می‌کند.
-- در حالت dev از pivpn/wg جعلی و دیتابیس موقت/محلی (`DEV_DIR`, پیش‌فرض `.devdata/` برای حالت‌های split) استفاده می‌شود.
-- برای اجرای بدون make: `uv run python -m vpnmeter dev` (مطابق پیاده‌سازی CLI پروژه).
+- `make dev*` uses `scripts/dev_watch.py` for hot reload.
+- Dev mode uses fake PiVPN/wg integration and scratch/local data (`DEV_DIR`, defaults to `.devdata/` for split dev targets).
+- Without `make`: `uv run python -m vpnmeter dev` (per project CLI behavior).
 
-### حالت production محلی
+### Local "production-like" runs
 
 ```bash
 make production
 make production-telegram
 make production-soroush
-# یا مستقیم
+# or directly
 uv run python -m vpnmeter
 ```
 
-در این حالت تنظیمات از `.env` خوانده می‌شود و نیازمندی‌های واقعی (توکن‌ها، دسترسی‌های سیستم، pivpn/wg) باید فراهم باشند.
+These runs read `.env` and require real dependencies/credentials (tokens, system access, PiVPN/wg as applicable).
 
-## تست و lint
+## Tests and Linting
 
 ```bash
 uv run pytest -q
 uv run ruff check .
 ```
 
-نکات:
-- تست‌ها باید آفلاین و بدون `sudo`/شبکه اجرا شوند.
-- برای سناریوهای pivpn/wg و Telegram از fake/temp DB موجود در `tests/` استفاده کنید.
+Notes:
+- Tests must run offline without `sudo` or network access.
+- Use the fakes and temporary SQLite databases provided in `tests/` for PiVPN/wg and bot scenarios.
 
-## ساختار مهم کد
+## Key Code Areas
 
-- `vpnmeter/bot/`: لایه UI/جریان‌های ربات (core, users, admin, flows, payments, profiles, helpers, callbacks)
-- `vpnmeter/db.py`: اسکیمای SQLite و دسترسی thread-safe
-- `vpnmeter/pivpn.py`: تنها لایه مجاز برای اجرای دستورات سیستمی (بدون `shell=True`, با allowlist)
-- `vpnmeter/meter.py`: نمونه‌گیری مصرف، محاسبه دلتا/صورتحساب، اعمال cap/unpaid
-- `vpnmeter/i18n.py`: تمام متن‌های فارسی رابط کاربری
-- `vpnmeter/timeutil.py`: دوره‌های جلالی، فرمت اعداد/حجم، ابزارهای زمانی
+- `vpnmeter/bot/`: bot UI/flows (core, users, admin, flows, payments, profiles, helpers, callbacks)
+- `vpnmeter/db.py`: SQLite schema and thread-safe data access
+- `vpnmeter/pivpn.py`: the only allowed layer for system command execution (no `shell=True`, fixed allowlist)
+- `vpnmeter/meter.py`: usage sampling, delta/billing calculations, cap/unpaid enforcement
+- `vpnmeter/i18n.py`: all Persian UI strings
+- `vpnmeter/timeutil.py`: Jalali periods, number/byte formatting, and time helpers
 
-## نکات طراحی هنگام تغییر
+## Implementation Notes
 
-- تغییرات پیام کاربر را با ساختار موجود و بدون جداکننده‌های خطی (`────`) هماهنگ کنید.
-- محاسبات مالی باید با integer تومان انجام شود.
-- هر دسترسی سیستمی جدید باید از مسیر `pivpn.py` و با ملاحظات امنیتی/sudoers طراحی شود.
-- هنگام تغییر callbackها، محدودیت 64 بایت `callback_data` تلگرام را رعایت کنید.
+- Keep user-facing message/caption layout consistent (branded header when appropriate, sections separated by a single blank line, no line separators like `────`).
+- All monetary calculations must use integer toman values (no floats).
+- Any new system access must go through `vpnmeter/pivpn.py` with appropriate security/sudoers considerations.
+- When changing callback flows, respect Telegram's 64-byte `callback_data` limit.

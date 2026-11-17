@@ -1,93 +1,93 @@
 # Deployment Guide
 
-این سند راه‌اندازی و عملیات اجرایی Bymax Bot VPN روی سرور (PiVPN/WireGuard) را خلاصه می‌کند.
+This document summarizes installation and operational setup for Bymax Bot VPN on a server running PiVPN/WireGuard.
 
-## پیش‌نیازها
+## Prerequisites
 
-- سرور لینوکسی با PiVPN/WireGuard نصب و پیکربندی‌شده
-- Python 3.10+ و دسترسی به اینترنت برای نصب وابستگی‌ها (در زمان نصب)
-- کاربر سرویس با دسترسی `sudo` محدود طبق `deploy/50-vpn-metering-sudoers`
-- توکن ربات(ها) و شناسه ادمین‌ها
+- A Linux server with PiVPN/WireGuard installed and configured
+- Python 3.10+ and internet access during installation (for dependencies)
+- A service user with restricted `sudo` access as defined in `deploy/50-vpn-metering-sudoers`
+- Bot token(s) and admin ID(s)
 
-## نصب (پیشنهادی)
+## Installation (Recommended)
 
-از ریشه مخزن:
+From the repository root:
 
 ```bash
 ./scripts/install.sh
 ```
 
-اسکریپت نصب (idempotent) به‌صورت خلاصه:
-- مسیر داده را ایجاد می‌کند (`/var/lib/vpn-metering` به‌صورت پیش‌فرض)
-- کد را به `/opt/vpn-metering` همگام‌سازی می‌کند
-- محیط مجازی/وابستگی‌ها را با `uv` آماده می‌کند
-- فایل sudoers و unitهای systemd را نصب می‌کند
-- در اولین اجرا `.env` را از `deploy/env.example` می‌سازد (در صورت نبود)
-- سرویس را فعال و راه‌اندازی می‌کند
+The installer is idempotent and typically:
+- Creates the data directory (default: `/var/lib/vpn-metering`)
+- Syncs code to `/opt/vpn-metering`
+- Prepares the virtual environment/dependencies with `uv`
+- Installs sudoers and systemd unit files
+- Creates `/opt/vpn-metering/.env` from `deploy/env.example` on first run (if missing)
+- Enables and starts the service
 
-در صورت نیاز:
+To use a different service user:
 
 ```bash
 SERVICE_USER=<user> ./scripts/install.sh
 ```
 
-## پیکربندی محیطی
+## Environment Configuration
 
-- نمونه مرجع: `deploy/env.example`
-- فایل اجرایی روی سرور: `/opt/vpn-metering/.env` (مسیر پیش‌فرض نصب اسکریپت)
+- Reference template: `deploy/env.example`
+- Runtime env file on the server (default install path): `/opt/vpn-metering/.env`
 
-موارد مهم:
+Important variables:
 - `PLATFORM`: `all` | `telegram` | `soroush`
-- `METER_ENABLED`: اجرای ترد metering/billing (در حالت split فقط روی یک سرویس `1` باشد)
-- توکن‌ها و ادمین‌ها: `TELEGRAM_*` و در صورت استفاده `SOROUSH_*`
-- مسیر داده/DB/state: `DATA_DIR`, `DB_PATH`, `TELEGRAM_STATE_PATH`, `SOROUSH_STATE_PATH`
+- `METER_ENABLED`: run metering/billing thread (in split mode, set to `1` on exactly one service)
+- Tokens and admins: `TELEGRAM_*` and, if used, `SOROUSH_*`
+- Data/DB/state paths: `DATA_DIR`, `DB_PATH`, `TELEGRAM_STATE_PATH`, `SOROUSH_STATE_PATH`
 
-> نام‌های قدیمی env (بدون پیشوند تلگرام) برای سازگاری به‌عنوان fallback خوانده می‌شوند، اما نام‌های `TELEGRAM_*` معیار هستند.
+> Legacy unprefixed Telegram env names are still read as fallbacks for compatibility, but `TELEGRAM_*` names are canonical.
 
-## اجرای جداگانه تلگرام و سروش
+## Running Telegram and Soroush Separately
 
-برای دو سرویس مجزا با یک دیتابیس مشترک:
+To run two services sharing one database:
 
 ```bash
 SPLIT_PLATFORMS=1 ./scripts/install.sh
 ```
 
-رفتار:
-- `vpn-metering.service`: تلگرام + metering
-- `vpn-metering-soroush.service`: سروش بدون metering
+Behavior:
+- `vpn-metering.service`: Telegram + metering
+- `vpn-metering-soroush.service`: Soroush without metering
 
-نکته: `METER_ENABLED=1` باید فقط در یک پردازش فعال باشد تا نمونه‌گیری/اعلان‌های دوره‌ای تکراری نشوند.
+Note: keep `METER_ENABLED=1` on exactly one process to avoid duplicate sampling/periodic notices.
 
-## سرویس‌ها و لاگ‌ها
+## Services and Logs
 
-بررسی وضعیت و لاگ‌ها:
+Check service status and logs:
 
 ```bash
 sudo systemctl status vpn-metering
 sudo journalctl -u vpn-metering -f
 
-# در حالت split
+# in split mode
 sudo systemctl status vpn-metering-soroush
 sudo journalctl -u vpn-metering-soroush -f
 ```
 
-پس از تغییر `.env` یا کد نصب‌شده، سرویس مربوطه را restart کنید.
+Restart the relevant service after changing `.env` or deployed code.
 
-## امنیت و دسترسی‌ها
+## Security and Permissions
 
-- مدل امنیتی بر پایه wrapper ممیزی‌شده `vpnmeter/pivpn.py` و sudoers محدود (`deploy/50-vpn-metering-sudoers`) است.
-- سرویس با کاربر غیرپرiveliged اجرا می‌شود؛ sandboxهای ناسازگار با `sudo -n` در unit فعال نشده‌اند.
-- فایل `.env` و دیتابیس شامل داده حساس هستند؛ دسترسی فایل‌سیستم را محدود نگه دارید.
+- The security model relies on the audited `vpnmeter/pivpn.py` wrapper and the restricted sudoers policy (`deploy/50-vpn-metering-sudoers`).
+- The service runs as an unprivileged user; systemd sandbox options incompatible with `sudo -n` are not used.
+- `.env` and the SQLite database contain sensitive data; restrict filesystem permissions accordingly.
 
-## پشتیبان‌گیری و نگهداری
+## Backup and Maintenance
 
-- دیتابیس SQLite (پیش‌فرض در `DATA_DIR`) را به‌صورت دوره‌ای backup بگیرید.
-- پیش از به‌روزرسانی، از `.env` و DB نسخه پشتیبان داشته باشید.
-- برای پاکسازی audit داده‌های مصرف قدیمی، مکانیزم prune داخلی پروژه به‌صورت دوره‌ای اجرا می‌شود (مطابق پیاده‌سازی metering).
+- Back up the SQLite database regularly (default location under `DATA_DIR`).
+- Back up `.env` and the database before upgrades.
+- Old usage audit points are periodically pruned by the project's internal metering/maintenance logic.
 
-## رفع اشکال اولیه
+## Troubleshooting
 
-- سرویس بالا نمی‌آید: `journalctl -u vpn-metering -n 100` را بررسی کنید.
-- خطای توکن/ادمین: مقادیر `TELEGRAM_*`/`SOROUSH_*` در `.env` را بررسی کنید.
-- عدم اجرای metering/cap: مقدار `METER_ENABLED` و حالت split بودن سرویس‌ها را کنترل کنید.
-- مشکلات pivpn/wg: صحت sudoers، مسیر باینری‌ها و دسترسی کاربر سرویس را بررسی کنید.
+- Service fails to start: inspect `sudo journalctl -u vpn-metering -n 100`.
+- Token/admin errors: verify `TELEGRAM_*` / `SOROUSH_*` values in `.env`.
+- Metering/cap enforcement not running: verify `METER_ENABLED` and split-service placement.
+- PiVPN/wg issues: verify sudoers installation, binary paths, and service-user permissions.

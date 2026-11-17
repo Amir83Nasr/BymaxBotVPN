@@ -1,15 +1,15 @@
-# راهنمای مشارکت در Bymax Bot VPN
+# Contributing to Bymax Bot VPN
 
-از علاقه شما به مشارکت در این پروژه ممنونیم. این راهنما کمک می‌کند تغییرات شما سریع‌تر بررسی و ادغام شوند.
+Thanks for your interest in contributing. This guide helps you set up the project, follow its conventions, and submit changes smoothly.
 
-## پیش‌نیازها
+## Prerequisites
 
-- Python `3.10+` (هماهنگ با محیط اجرا)
-- [uv](https://docs.astral.sh/uv/) برای مدیریت وابستگی‌ها و اجرای ابزارها
+- Python `3.10+` (matches the target runtime)
+- [uv](https://docs.astral.sh/uv/) for dependency management and running tools
 - Git
-- (اختیاری برای تست روی سرور واقعی) PiVPN/WireGuard و دسترسی‌های لازم
+- (Optional, for real-server testing) a host with PiVPN/WireGuard and the required permissions
 
-## راه‌اندازی محیط توسعه
+## Development Setup
 
 ```bash
 git clone <repo-url>
@@ -18,87 +18,87 @@ uv sync
 ./scripts/setup-hooks.sh
 ```
 
-هوک‌های Git در `.githooks/`:
+Git hooks in `.githooks/`:
 - **pre-commit:** `uv run ruff check --fix .`
-- **pre-push:** `uv run pytest -q` و `bash -n` روی اسکریپت‌های `deploy/`/`scripts` (طبق پیکربندی هوک)
+- **pre-push:** `uv run pytest -q` and `bash -n` checks on deploy/scripts (per hook configuration)
 
-> هوک‌ها را دور نزنید (`--no-verify` مجاز نیست).
+> Do not bypass hooks (`--no-verify` is not allowed).
 
-## اجرای محلی
+## Local Development
 
 ```bash
-make dev                # هر دو پلتفرم، دیتابیس/داده موقت
-make dev-telegram       # فقط تلگرام
-make dev-soroush        # فقط سروش
+make dev                # both platforms, temporary/scratch data
+make dev-telegram       # Telegram only
+make dev-soroush        # Soroush only
 ```
 
-یا بدون make:
+Or without `make`:
 
 ```bash
 uv run python -m vpnmeter
 ```
 
-برای جزئیات متغیرهای محیطی، `deploy/env.example` و بخش Configuration در `README.md` را ببینید.
+For environment variables, see `deploy/env.example` and the **Configuration** section in `README.md`.
 
-## تست و کیفیت کد
+## Testing and Code Quality
 
-قبل از ارسال تغییرات:
+Before submitting changes:
 
 ```bash
 uv run ruff check .
 uv run pytest -q
 ```
 
-- تست‌ها باید **آفلاین** و بدون نیاز به شبکه/`sudo` قابل اجرا باشند (از fakeها و SQLite موقت استفاده کنید).
-- خطاهای `ruff` را برطرف کنید. تنظیمات پروژه (`pyproject.toml`): قوانین `E, F, I, UP, B` فعال هستند و `E501` برای رشته‌های فارسی غیرفعال است.
-- ترجیحاً از کتابخانه استاندارد Python 3.10+ استفاده کنید و وابستگی جدید فقط در صورت ضرورت اضافه شود.
+- Tests must run **offline** without network access or `sudo` (use fakes and temporary SQLite databases).
+- Keep `ruff` clean. Project rules (`pyproject.toml`): `E`, `F`, `I`, `UP`, `B` are enabled; `E501` is disabled for Persian strings.
+- Prefer the Python 3.10+ standard library and avoid adding new dependencies unless necessary.
 
-## قواعد کدنویسی و معماری
+## Coding and Architecture Rules
 
-- تمام کد منبع در پکیج `vpnmeter/` قرار دارد.
-- **هیچ اجرای دستوری خارج از `vpnmeter/pivpn.py` انجام نشود** (wrapper ممیزی‌شده). از `shell=True` استفاده نکنید و آرگومان‌ها را در allowlist ثابت نگه دارید.
-- کلیدهای خصوصی/PreSharedKey را لاگ یا به کاربر نمایش ندهید.
-- متن‌های فارسی رابط کاربر را در `vpnmeter/i18n.py` نگه دارید.
-- محاسبات پولی فقط با **اعداد صحیح تومان** انجام شود (بدون float).
-- تغییرات را با ساختار، نام‌گذاری و الگوهای موجود کد هماهنگ نگه دارید.
-- برای تغییرات پیام/کپشن کاربر، ساختار خوانا را رعایت کنید: هدر برند در صورت نیاز، جداسازی بخش‌ها با یک خط خالی، و متن توضیحی کوتاه فقط هنگام نیاز (بدون جداکننده‌های خطی مثل `────`).
+- All source code lives in the `vpnmeter/` package.
+- **Never run system commands outside `vpnmeter/pivpn.py`** (the audited wrapper). Do not use `shell=True`, and keep arguments within the fixed allowlist.
+- Never log or expose private keys / PreSharedKeys.
+- Keep all Persian UI strings in `vpnmeter/i18n.py`.
+- Use **integer toman** for all money calculations (no floats).
+- Keep changes consistent with the existing structure, naming, and patterns.
+- For user-facing message/caption layout: use the branded header when appropriate, separate sections with a single blank line, and keep explanatory/footer text short and only when needed (no line separators like `────`).
 
-## ساختار مخزن
+## Repository Structure
 
-- `vpnmeter/` — کد اصلی ربات
-- `tests/` — تست‌های pytest (آفلاین)
-- `scripts/` — اسکریپت‌های نصب/نگهداری و ابزارهای توسعه
-- `deploy/` — فایل‌های systemd، sudoers و نمونه env
-- `docs/` — مستندات معماری، توسعه و استقرار (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `DEPLOYMENT.md`)
-- `assets/` — دارایی‌های برند
-- `CHANGELOG.md` — تاریخچه تغییرات
-- `LICENSE.md` — مجوز پروژه
+- `vpnmeter/` — bot source code
+- `tests/` — pytest tests (offline)
+- `scripts/` — install/maintenance and development helper scripts
+- `deploy/` — systemd units, sudoers, and env example
+- `docs/` — architecture, development, and deployment docs (`ARCHITECTURE.md`, `DEVELOPMENT.md`, `DEPLOYMENT.md`)
+- `assets/` — brand assets
+- `CHANGELOG.md` — changelog
+- `LICENSE.md` — project license
 
-## روند ارسال تغییرات
+## Submitting Changes
 
-1. یک شاخه جدید بسازید و تغییرات متمرکز (ترجیحاً کوچک) اعمال کنید.
-2. تست و lint را محلی اجرا و پاس کنید.
-3. پیام کامیت کوتاه و روشن بنویسید (ترجیحاً سبک Conventional Commits، مانند `fix(...)`, `feat(...)`, `refactor(...)`, `docs(...)`).
-4. Pull Request/Merge Request با توضیح مسئله، راه‌حل، و نحوه تست ارسال کنید.
+1. Create a new branch and keep changes focused (preferably small).
+2. Run tests and lint locally and ensure they pass.
+3. Write clear, concise commit messages (Conventional Commits style is preferred, e.g. `fix(...)`, `feat(...)`, `refactor(...)`, `docs(...)`).
+4. Open a Pull Request / Merge Request describing the problem, solution, and how it was tested.
 
-## نسخه‌بندی و انتشار
+## Versioning and Releases
 
-قبل از push کردن تگ نسخه:
+Before pushing a version tag:
 
-- نسخه را در `pyproject.toml` (`version =`) و `vpnmeter/__init__.py` (`__version__`) هماهنگ کنید.
-- یک ورودی متناظر در ابتدای `CHANGELOG.md` اضافه کنید.
-- تگ نسخه را با changelog/version ناهماهنگ push نکنید.
+- Update the version in both `pyproject.toml` (`version =`) and `vpnmeter/__init__.py` (`__version__`) so they match.
+- Add a matching entry at the top of `CHANGELOG.md`.
+- Do not push a version tag with a stale changelog or mismatched versions.
 
-## گزارش باگ و پیشنهاد ویژگی
+## Bug Reports and Feature Requests
 
-لطفاً در issue موارد زیر را ذکر کنید:
+When opening an issue, please include:
 
-- رفتار فعلی و رفتار مورد انتظار
-- مراحل بازتولید (در صورت وجود)
-- لاگ/خطای مرتبط (بدون افشای توکن، کلید خصوصی، یا داده حساس)
-- نسخه/محیط اجرا (در صورت مرتبط بودن)
+- Current behavior and expected behavior
+- Steps to reproduce (if applicable)
+- Relevant logs/errors (without tokens, private keys, or sensitive data)
+- Version/runtime environment details (if relevant)
 
-## امنیت
+## Security
 
-- آسیب‌پذیری‌های امنیتی را عمومی گزارش نکنید؛ از مسیر ارتباطی امن پروژه/نگهدارنده استفاده کنید.
-- در گزارش‌ها و لاگ‌ها هرگز توکن، secret، کلید خصوصی WireGuard یا اطلاعات حساس کاربران را قرار ندهید.
+- Do not report security vulnerabilities publicly; use a private/secure channel to contact the maintainers.
+- Never include tokens, secrets, WireGuard private keys, or sensitive user data in reports or logs.
