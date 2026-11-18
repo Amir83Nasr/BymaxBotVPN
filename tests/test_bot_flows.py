@@ -39,6 +39,7 @@ class _TG:
     def __init__(self) -> None:
         self.messages: list[tuple[int, str]] = []
         self.documents: list[tuple[int, str]] = []
+        self.photos: list[tuple[int, str]] = []
         self.last_markup: dict | None = None
         self.markups: list[dict | None] = []
 
@@ -52,7 +53,8 @@ class _TG:
         self.documents.append((chat_id, filename))
         return {}
 
-    def send_photo(self, *a, **k):
+    def send_photo(self, chat_id, data, **k):
+        self.photos.append((chat_id, k.get("caption", "")))
         self.last_markup = k.get("reply_markup")
         return {}
 
@@ -81,6 +83,7 @@ def _bot():
         "other", "K2", "10.164.29.11", cfg="Address = 10.164.29.11/32\n"
     )
     bot.db.upsert_peer("amir.nasr", "K1", "10.164.29.10", 1)
+    bot.db.upsert_peer("amir.nasr-laptop", "K1b", "10.164.29.12", 1)
     bot.db.upsert_peer("other", "K2", "10.164.29.11", 1)
     bot.db.bind_user(100, "amir.nasr", "امیرحسین", False)
     bot.tg = _TG()
@@ -91,7 +94,95 @@ def test_user_menu_has_two_buttons():
     bot = _bot()
     bot._show_menu(100, {"id": 100})
     rows = bot.tg.last_markup["inline_keyboard"]
-    assert [b["callback_data"] for row in rows for b in row] == ["cnx", "bill"]
+    assert [b["callback_data"] for row in rows for b in row] == ["cfgs", "bill"]
+
+
+def test_configurations_list_and_switch_keeps_account_as_parent():
+    bot = _bot()
+    bot._show_configs(100, bot.db.get_user(100))
+    codes = [
+        b["callback_data"]
+        for row in bot.tg.last_markup["inline_keyboard"]
+        for b in row
+    ]
+    assert codes == [
+        "cf<amir.nasr",
+        "cf<amir.nasr-laptop",
+        "cqr",
+        "back",
+    ]
+    bot._handle_callback(
+        {
+            "id": "cb1",
+            "data": "cf<amir.nasr-laptop",
+            "from": {"id": 100},
+            "message": {"chat": {"id": 100}},
+        }
+    )
+    assert bot.db.get_user(100).account_id == "amir.nasr"
+    assert bot.db.get_user(100).selected_peer == "amir.nasr-laptop"
+    codes = [
+        b["callback_data"]
+        for row in bot.tg.last_markup["inline_keyboard"]
+        for b in row
+    ]
+    assert codes == [
+        "cnx<amir.nasr-laptop",
+        "cnq<amir.nasr-laptop",
+        "cfh<amir.nasr-laptop",
+        "cfr<amir.nasr-laptop",
+        "cfgs",
+    ]
+    # another account's configuration is never selectable
+    assert not bot.db.set_selected_peer(100, "other")
+
+
+def test_user_can_request_another_configuration():
+    bot = _bot()
+    notices: list[tuple[int, str, object]] = []
+    bot._notify = lambda uid, text, markup=None: notices.append((uid, text, markup)) or True
+    bot._handle_callback(
+        {
+            "id": "cb1",
+            "data": "cqr",
+            "from": {"id": 100},
+            "message": {"chat": {"id": 100}},
+        }
+    )
+    assert len(notices) == 1
+    assert notices[0][0] == 1
+    assert "درخواست کانفیگ" in notices[0][1]
+    assert [
+        b["callback_data"]
+        for row in notices[0][2]["inline_keyboard"]
+        for b in row
+    ] == ["acf<amir.nasr"]
+    assert "ارسال شد" in bot.tg.messages[-1][1]
+
+
+def test_config_history_and_report_are_scoped_to_one_configuration():
+    bot = _bot()
+    prev = timeutil.previous_period(timeutil.current_period())
+    bot.db.add_month_delta("amir.nasr", prev, 3 * 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr-laptop", prev, 1024**3, 0)
+    bot._show_usage_history(100, bot.db.get_user(100), "amir.nasr")
+    text = bot.tg.messages[-1][1]
+    assert "تاریخچه مصرف کانفیگ" in text
+    assert "amir.nasr" in text
+    assert "amir.nasr-laptop" not in text
+    bot._show_config_report(100, bot.db.get_user(100), "amir.nasr-laptop")
+    text = bot.tg.messages[-1][1]
+    assert "گزارش مصرف کانفیگ" in text
+    assert "amir.nasr-laptop" in text
+
+
+def test_each_configuration_delivers_its_own_file_and_qr():
+    bot = _bot()
+    user = bot.db.get_user(100)
+    bot._send_profile_config(100, user, "amir.nasr-laptop")
+    assert bot.tg.documents[-1] == (100, "amir.nasr-laptop.conf")
+    bot._send_profile_qr(100, user, "amir.nasr-laptop")
+    assert "amir.nasr-laptop" in bot.tg.photos[-1][1]
 
 
 def test_cross_account_config_is_blocked():
@@ -116,7 +207,7 @@ def test_user_home_menu_is_compact_like_admin():
     bot._show_menu(100, {"id": 100})
     assert bot.tg.messages[-1][1] == "🏠 منوی اصلی:"
     rows = bot.tg.last_markup["inline_keyboard"]
-    assert [b["callback_data"] for row in rows for b in row] == ["cnx", "bill"]
+    assert [b["callback_data"] for row in rows for b in row] == ["cfgs", "bill"]
 
 
 def test_billing_report_shows_month_due_and_rate():
@@ -153,7 +244,7 @@ def test_payment_confirmation_shows_new_balance():
     text = bot.tg.messages[-1][1]
     assert "بدهی فعلی: ۰ تومان" in text
     keys = [b["callback_data"] for r in bot.tg.last_markup["inline_keyboard"] for b in r]
-    assert keys == ["cnx", "bill"]
+    assert keys == ["cfgs", "bill"]
 
 
 def test_join_request_is_auto_from_user_id():
@@ -242,9 +333,9 @@ def test_admin_menu_has_three_buttons():
     ]
 
 
-def test_admin_detail_has_usage_history_operation():
+def test_admin_config_detail_has_usage_history_operation():
     bot = _bot()
-    bot._admin_owner_detail(1, "amir.nasr")
+    bot._admin_config_detail(1, "amir.nasr")
     rows = bot.tg.last_markup["inline_keyboard"]
     codes = [b["callback_data"] for row in rows for b in row]
     assert codes == [
@@ -252,19 +343,49 @@ def test_admin_detail_has_usage_history_operation():
         "a_bp<amir.nasr",
         "a_uh<amir.nasr",
         "a_lp<amir.nasr",
+        "a_ow<amir.nasr",
+    ]
+
+
+def test_admin_account_detail_lists_configs_and_add_action():
+    bot = _bot()
+    bot._admin_owner_detail(1, "amir.nasr")
+    codes = [
+        b["callback_data"]
+        for row in bot.tg.last_markup["inline_keyboard"]
+        for b in row
+    ]
+    assert codes == [
+        "ac<amir.nasr",
+        "ac<amir.nasr-laptop",
+        "acf<amir.nasr",
+        "a_lp<amir.nasr",
         "a_list",
     ]
 
 
-def test_admin_list_is_flat_and_debt_sorted():
+def test_admin_can_add_a_configuration_to_an_existing_account():
+    bot = _bot()
+    bot._begin_add_config(1, "amir.nasr")
+    bot._handle_message(_msg(1, "amir.nasr-tablet"))
+    assert bot.db.get_owner_id_for_peer("amir.nasr-tablet") == "amir.nasr"
+    assert len(bot.db.list_peers_for_owner("amir.nasr")) == 3
+    assert "amir.nasr-tablet" in bot.tg.messages[-1][1]
+
+
+def test_admin_list_shows_accounts_and_config_counts():
     bot = _bot()
     for i in range(12):
         bot.db.upsert_peer(f"u{i:02d}", f"K{i}", f"10.0.0.{i}", 1)
     bot._admin_list(1)
     rows = bot.tg.last_markup["inline_keyboard"]
-    assert any("amir" in b["text"] for row in rows for b in row)
-    assert all(b["callback_data"].startswith("a_ow<") or b["callback_data"] == "adm"
-               for row in rows for b in row)  # no search / pagination controls
+    labels = [b["text"] for row in rows for b in row]
+    assert any("amir.nasr (2)" in label for label in labels)
+    assert all(
+        b["callback_data"].startswith("a_ow<") or b["callback_data"] == "adm"
+        for row in rows
+        for b in row
+    )  # no search / pagination controls
 
 
 def test_lifetime_due_counts_all_months():

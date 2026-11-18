@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate one ephemeral Telegram start link per peer/config account."""
+"""Generate one ephemeral Telegram start link per account."""
 
 from __future__ import annotations
 
@@ -34,14 +34,17 @@ def main() -> int:
         or Telegram(cfg.telegram_bot_token, cfg.telegram_proxy_url).me()["username"]
     )
     rows: list[dict[str, str]] = []
-    for peer in db.list_peers():
+    for account in db.list_owner_ids():
+        peer_name = db.representative_peer_for_owner(account)
+        if peer_name is None:
+            continue
         token = make_token()
-        db.create_ephemeral(token, peer.name, ttl)
+        db.create_ephemeral(token, peer_name, ttl)
         link = build_link(bot_username, token)
-        message = _message(peer.name, link, ttl, cfg.price_per_gb_toman)
+        message = _message(account, link, ttl, cfg.price_per_gb_toman)
         rows.append(
             {
-                "peer": peer.name,
+                "peer": account,
                 "link": link,
                 "message": message,
             }

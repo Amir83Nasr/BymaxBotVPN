@@ -23,8 +23,18 @@
 - **Monthly usage history:** users can view month-by-month usage (up to the
   last 6 recorded months) from **حساب من**, and admins can view the same
   history for a user from the user detail view.
+- **Configurations section:** an account's configurations are listed in one
+  place; selecting one scopes file/QR delivery, usage history, statistics, and
+  the individual report to that configuration. Users can request another
+  configuration from that section; admins add it from the account detail view
+  or directly from the request notification.
 
 ### Changed
+
+- **Account model restored:** one account owns multiple configurations again.
+  Users bind to the account and select a configuration; usage, caps, payments,
+  and history stay per configuration, while account views aggregate them.
+  Schema v3 migrates one-to-one databases back to account grouping.
 
 - **Local run targets:** the combined `make dev` / `make production` targets
   are gone; only the per-platform ones remain, grouped under Development /

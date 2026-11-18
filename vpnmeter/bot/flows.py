@@ -36,6 +36,9 @@ class FlowsMixin:
         if state == State.ADMIN_ADD_CAP:
             self._state_add_cap(chat_id, text)
             return True
+        if state == State.ADMIN_ADD_CONFIG_NAME:
+            self._state_add_config_name(chat_id, st, text)
+            return True
         if state == State.ADMIN_JOIN_NAME:
             self._state_join_name(chat_id, st, text)
             return True
@@ -93,10 +96,79 @@ class FlowsMixin:
             return
         finally:
             self._state.pop(chat_id, None)
+        account_id = self.db.get_owner_id_for_peer(name) or name
         nav_rows = [
-            [self.tg.btn(i18n.t("admin_nav_detail"), _CB_ADMIN_OWNER + name[:50])],
+            [
+                self.tg.btn(
+                    i18n.t("admin_nav_detail"), self._admin_cb(_CB_ADMIN_OWNER, account_id)
+                )
+            ],
         ]
         self._send_link_bundle(chat_id, name, nav_rows)
+
+    def _state_add_config_name(self, chat_id: int, st: dict, text: str) -> None:
+        """Create another configuration under an existing account."""
+        from ..pivpn import assert_name
+
+        account_id = st.get("account")
+        if not account_id or not self.db.list_peers_for_owner(account_id):
+            self._state.pop(chat_id, None)
+            self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
+            return
+        try:
+            name = assert_name((text or "").strip())
+        except PivpnError:
+            self.tg.send_message(
+                chat_id,
+                i18n.t("admin_invalid_name"),
+                reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
+            )
+            return
+        if self.db.get_peer(name) is not None:
+            self.tg.send_message(
+                chat_id,
+                i18n.t("admin_name_taken", name=name),
+                reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
+            )
+            return
+        period = timeutil.current_period()
+        try:
+            if not self._dry_run:
+                self.pivpn.add(name)
+                pubkey = self._new_peer_pubkey(name)
+                ip = self._new_peer_ip(name)
+            else:
+                pubkey, ip = "DRYRUN", "10.164.29.99"
+            self.db.upsert_peer(
+                name, pubkey, ip, timeutil.now_ts(), account_id=account_id
+            )
+            label = name
+            for separator in (".", "-"):
+                prefix = f"{account_id}{separator}"
+                if name.startswith(prefix) and len(name) > len(prefix):
+                    label = name[len(prefix) :]
+                    break
+            self.db.set_peer_display_name(name, label)
+            self.db.set_cap(name, period, self.cfg.cap_default_gb)
+        except PivpnError as e:
+            self.tg.send_message(chat_id, i18n.t("admin_add_fail", err=str(e)))
+            return
+        finally:
+            self._state.pop(chat_id, None)
+        self.tg.send_message(
+            chat_id,
+            i18n.t("admin_config_added", name=name, account=account_id),
+            reply_markup=self.tg.keyboard(
+                [
+                    [
+                        self.tg.btn(
+                            i18n.t("admin_nav_detail"),
+                            self._admin_cb(_CB_ADMIN_OWNER, account_id),
+                        )
+                    ]
+                ]
+            ),
+        )
 
     def _state_join_name(self, chat_id: int, st: dict, text: str) -> None:
         from ..pivpn import assert_name

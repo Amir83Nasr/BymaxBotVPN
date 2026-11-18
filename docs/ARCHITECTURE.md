@@ -23,12 +23,12 @@ and counters. `PLATFORM=telegram|soroush` runs either side as its own process
 | --- | --- |
 | `vpnmeter/bot/__init__.py` | `Bot` facade, composes mixins |
 | `vpnmeter/bot/core.py` | lifecycle, poll, dispatch, menus |
-| `vpnmeter/bot/users.py` | home summary, config picker, account view |
-| `vpnmeter/bot/profiles.py` | config + QR delivery, ownership guard |
-| `vpnmeter/bot/payments.py` | one-tap self-confirm payment |
-| `vpnmeter/bot/admin.py` | join approval, user list/detail, caps, payments, blocks, links |
-| `vpnmeter/bot/flows.py` | text-input state machine (`State`) |
-| `vpnmeter/bot/helpers.py` | billing math, peer sync, offset IO |
+| `vpnmeter/bot/users.py` | account home, Configurations section, per-config billing/history |
+| `vpnmeter/bot/profiles.py` | per-config file + QR delivery, account ownership guard |
+| `vpnmeter/bot/payments.py` | one-tap self-confirm payment for the selected configuration |
+| `vpnmeter/bot/admin.py` | join approval, account/config list and detail, caps, blocks, links |
+| `vpnmeter/bot/flows.py` | text-input state machine (`State`), add-account/add-config flows |
+| `vpnmeter/bot/helpers.py` | per-config and account billing math, peer sync, offset IO |
 | `vpnmeter/bot/callbacks.py` | callback prefixes (64-byte limit), `State` |
 | `vpnmeter/config.py` | frozen `Config` from env, safe defaults |
 | `vpnmeter/db.py` | thread-safe SQLite wrapper (`RLock`, one connection, WAL) |
@@ -43,16 +43,16 @@ No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All m
 
 ## Data flow
 
-1. Telegram update → `CoreMixin._dispatch` → `/start` (or callback) → mixin handler. User menu has two actions: config and account; support handle is shown in the home summary.
+1. Telegram update → `CoreMixin._dispatch` → `/start` (or callback) → mixin handler. User menu has two actions: Configurations and Account; the support handle is shown in the account home. The Configurations section lists every config of the account, lets the user select one, and scopes file, QR, history, and report actions to that config.
 2. Meter tick → `Pivpn.wg_show()` (`wg show all dump`) → join live counters to `peers` by `public_key` → `_safe_delta` per peer → `record_usage_point` + `add_month_delta(period)`.
 3. `_maybe_rollover`: any `months` row with `period < current` and `finalized=0` gets `finalize_period`.
-4. Enforcement (`maybe_block_over_cap`, only if `ENFORCE_PAY_BEFORE_USE=1`): per owner, block on cap breach, else block on lifetime unpaid. Block = `pivpn -off` + `set_peer_blocked(reason)`. Unblock only clears `unpaid`/`cap` reasons, never `admin`.
-5. Billing notice: on day 1 of the Jalali month (Tehran), once per period (`billing_notice_<period>` meta key). If day 1 was missed (bot down), the first run after it catches up and sends. Users with lifetime usage and `lifetime_due > 0` get one message: month, monthly usage, monthly cost, separator, total (this month + carried over), payments, current debt + pay-confirm button.
+4. Enforcement (`maybe_block_over_cap`, only if `ENFORCE_PAY_BEFORE_USE=1`): per configuration, block on cap breach, else on lifetime unpaid. Block = `pivpn -off` + `set_peer_blocked(reason)`. When an account settles, `_unblock_if_settled` clears `unpaid`/`cap` reasons on all of its configurations, never `admin`.
+5. Billing notice: on day 1 of the Jalali month (Tehran), once per period (`billing_notice_<period>` meta key). If day 1 was missed (bot down), the first run after it catches up and sends. Each account with lifetime usage and `lifetime_due > 0` gets one aggregate message: month, monthly usage, monthly cost, debt, current rate, and a pay-confirm button.
 
 ## SQLite schema (`vpnmeter/db.py`)
 
-- `peers(name, owner_id, public_key, allowed_ip, created_at, disabled, display_name, blocked_reason)` — synced from `pivpn -l` via `_reload_peers()`; each peer is exactly one account/config (1:1). `owner_id` is a legacy column kept equal to `name`.
-- `users(telegram_id, peer_name, display_name, bound_at, is_admin)` — one Telegram account binds to exactly one peer/config via ephemeral token or join approval.
+- `peers(name, owner_id, public_key, allowed_ip, created_at, disabled, display_name, blocked_reason)` — one row per WireGuard configuration, synced from `pivpn -l` via `_reload_peers()`. `owner_id` is the parent account id (inferred from the name, or set explicitly when an admin adds a config to an account).
+- `users(telegram_id, peer_name, selected_peer, display_name, bound_at, is_admin)` — one Telegram user binds to one account (`peer_name` retains the legacy column name), and `selected_peer` is the configuration currently in scope.
 - `join_requests(telegram_id, display_name, want_name, status, requested_at)` — self-service request; name derived from sender id, admin approves/rejects.
 - `usage_points(peer_name, ts, rx_bytes, tx_bytes)` — raw cumulative samples, audit only. Pruned weekly, keeps 7 days + latest per peer (`prune_usage_points` rebuilds table).
 - `months(peer_name, period, rx_bytes, tx_bytes, cap_gb, finalized)` — metered deltas, the billing truth (per peer).
@@ -62,17 +62,19 @@ No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All m
 
 ## Billing rule
 
-One `ceil()` over lifetime bytes, no per-month rounding (`helpers._debt_breakdown`, which `_lifetime_due` delegates to):
+One `ceil()` over lifetime bytes, no per-month rounding. The same rule is applied at two scopes: `helpers._debt_breakdown(peer_name)` for one configuration and `helpers._owner_debt_breakdown(account_id)` for the aggregate of all its configurations:
 
 ```text
-due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid_all
+due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid
 ```
 
-`helpers._account_report` turns the breakdown into one shared report used by the account view and the monthly notice: month, monthly usage, monthly cost, a separator, total cost = month cost + carried-over cost, payments, then current debt and last payment. Home and admin detail use the same breakdown. Self-confirm (`payments._pay_confirm`) records one balancing payment of `due` against the oldest unpaid period, then `_unblock_if_settled`; the reply shows the new balance. Admin-recorded payments notify the user with the updated balance. `meter.billing_due_toman` is the per-row variant (gross only, payments subtracted at call site).
+`helpers._account_report` (per config) and `_owner_report` (per account) turn those breakdowns into reports: month, monthly usage, monthly cost, current debt and rate. Per-config reports appear in the Configurations section; account aggregates appear in home, account view, admin, and monthly notices. Self-confirm (`payments._pay_confirm`) settles the selected configuration's due against its oldest unpaid period, then `_unblock_if_settled` re-enables the account's auto-blocked configurations when appropriate. `meter.billing_due_toman` is the per-row variant (gross only, payments subtracted at call site).
 
 ## Account model
 
-Each WireGuard peer/config is exactly one account (1:1). There is no device-profile grouping: status, cap, usage, payments, and Telegram binding are all per peer/config. Legacy DBs that previously grouped profiles under an owner are migrated by rebinding each Telegram user to that owner's representative peer (first by name) while leaving other peers as separate, unbound accounts with their own history.
+An account is the parent entity; each WireGuard peer is one of its configurations. A Telegram user binds to the account and selects which configuration is in scope. Usage (`usage_points`, `months`), caps, payments, file delivery, QR codes, history, and reports are all keyed by configuration; the account view aggregates them through `owner_id`. The admin can add a configuration to an existing account from that account's detail view.
+
+On a schema v2 database, the v3 migration restores grouping: `owner_id` is re-derived from configuration names, and users bound to a configuration are rebound to its account with that configuration selected. Grouping is only recalculated during that migration, so explicit owner assignments stay stable across restarts.
 
 ## PiVPN wrapper (`pivpn.py`)
 
@@ -86,9 +88,9 @@ Each WireGuard peer/config is exactly one account (1:1). There is no device-prof
 ## Telegram UI
 
 - `getUpdates` long-poll through `TELEGRAM_PROXY_URL` (gluetun); Soroush needs no proxy. One runtime dep (`requests`; `segno` only for QR).
-- Callback data capped at 64 bytes (`tg.btn` enforces). Owner names ride as suffixes (`a_ow<<owner>`); pick lists capped at 50 rows.
+- Callback data capped at 64 bytes (`tg.btn` enforces). Callback tokens are truncated to fit and resolved by exact/prefix match (`_resolve_admin_peer_name`, `_resolve_admin_account`, `_resolve_config_for_user`); pick lists capped at 50 rows.
 - Text-input flows (`flows.py`) are per-chat `self._state[chat_id]`; non-admin input in an admin state clears state and falls through. There are no user text-input states (join is one tap, payment is one tap).
-- Config delivery: `.conf` as document for the chosen owned peer + QR follow-up (`segno`, `send_photo`) carrying the menu keyboard. Unbound users tap «درخواست عضویت» and wait for admin approval.
+- The Configurations section (`cfgs`) lists the account's configs, `cf<name>` selects one, and `cnx<`, `cnq<`, `cfh<`, `cfr<` deliver that config's file, QR, history, and report. `cqr` asks an admin for another config; the admin notification has a button that opens the add-config flow. Config delivery sends `.conf` as a document plus a QR follow-up (`segno`, `send_photo`) with a back button to the selected config. Unbound users tap «درخواست عضویت» and wait for admin approval.
 
 ## Soroush Plus (second platform)
 

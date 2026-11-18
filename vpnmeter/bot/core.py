@@ -17,8 +17,10 @@ from ..tg import Soroush, Telegram, TelegramError
 from .callbacks import (
     _CB_ADMIN,
     _CB_ADMIN_ADD,
+    _CB_ADMIN_ADD_CONFIG,
     _CB_ADMIN_BLOCK_OWNER,
     _CB_ADMIN_CAP_OWNER,
+    _CB_ADMIN_CONFIG,
     _CB_ADMIN_JOIN_NO,
     _CB_ADMIN_JOIN_OK,
     _CB_ADMIN_JOINS,
@@ -29,6 +31,11 @@ from .callbacks import (
     _CB_ADMIN_USAGE_HISTORY,
     _CB_BACK,
     _CB_BILLING,
+    _CB_CONFIG_HISTORY,
+    _CB_CONFIG_REPORT,
+    _CB_CONFIG_REQUEST,
+    _CB_CONFIG_SELECT,
+    _CB_CONFIGS,
     _CB_CONNECT,
     _CB_CONNECT_PEER,
     _CB_CONNECT_QR_PEER,
@@ -380,19 +387,20 @@ class CoreMixin:
             log.info("event=billing-notice-catchup period=%s", period)
         sent = 0
         try:
-            for peer in self.db.list_peers():
-                all_rx, all_tx = self.db.lifetime_usage(peer.name)
-                debt = self._debt_breakdown(peer.name)
+            for account in self.db.list_owner_ids():
+                all_rx, all_tx = self.db.owner_lifetime_usage(account)
+                debt = self._owner_debt_breakdown(account)
                 if all_rx + all_tx <= 0 or debt["due"] <= 0:
                     continue
-                users = self.db.list_users_for_peer(peer.name)
+                users = self.db.list_users_for_owner(account)
                 if not users:
                     continue
                 text = i18n.with_header(
                     "\n".join(
                         [
                             i18n.t("monthly_notice_title"),
-                            *self._account_report(peer.name),
+                            i18n.t("billing_account_name", name=account),
+                            *self._owner_report(account, include_due=True),
                             "",
                             i18n.t("monthly_notice_cta"),
                         ]
@@ -448,7 +456,7 @@ class CoreMixin:
             return
         if cmd == "/config":
             user = self.db.get_user(from_user.get("id", 0))
-            self._show_connect(chat_id, user)
+            self._show_configs(chat_id, user)
             return
         if cmd in ("/account", "/billing"):
             user = self.db.get_user(from_user.get("id", 0))
@@ -498,7 +506,7 @@ class CoreMixin:
         if user:
             self._send_welcome(
                 chat_id,
-                i18n.t("home_greeting", name=user.peer_name),
+                i18n.t("home_greeting", name=user.account_id),
             )
             self._send_user_menu(chat_id, user)
             return
@@ -585,6 +593,36 @@ class CoreMixin:
     def _send_help(self, chat_id: int) -> None:
         self.tg.send_message(chat_id, i18n.t("cmd_help"))
 
+    def _request_config(self, chat_id: int, user) -> None:
+        """Ask admins for another configuration of the user's account."""
+        if not user:
+            self.tg.send_message(
+                chat_id,
+                i18n.t("not_authorized", admin=self._admin_contact_label(chat_id)),
+            )
+            return
+        kb = self.tg.keyboard(
+            [
+                [
+                    self.tg.btn(
+                        i18n.t("admin_add_config_btn"),
+                        self._admin_cb(_CB_ADMIN_ADD_CONFIG, user.account_id),
+                    )
+                ]
+            ]
+        )
+        text = i18n.t(
+            "config_request_admin",
+            account=user.account_id,
+            user=user.display_name or str(user.telegram_id),
+        )
+        for admin_id in self._admin_ids_for(chat_id):
+            try:
+                self._notify(admin_id, text, kb)
+            except TelegramError as e:
+                log.warning("event=config-request-error admin=%s err=%s", admin_id, e)
+        self.tg.send_message(chat_id, i18n.t("config_request_sent"))
+
     def _handle_callback(self, cq: dict[str, Any]) -> None:
         data = cq.get("data") or ""
         msg = cq.get("message") or {}
@@ -604,14 +642,41 @@ class CoreMixin:
             self._state.pop(chat_id, None)
             self._show_menu(chat_id, cq.get("from", {}))
             return
-        if data == _CB_CONNECT:
-            self._show_connect(chat_id, user)
+        if data in (_CB_CONFIGS, _CB_CONNECT):  # legacy "cnx" buttons
+            self._show_configs(chat_id, user)
+            return
+        if data.startswith(_CB_CONFIG_SELECT):
+            token = data[len(_CB_CONFIG_SELECT) :]
+            peer = self._resolve_config_for_user(user, token)
+            if peer:
+                self._show_config(chat_id, user, peer.name)
+            else:
+                self.tg.send_message(chat_id, i18n.t("config_missing"))
             return
         if data.startswith(_CB_CONNECT_PEER):
             self._send_profile_config(chat_id, user, data[len(_CB_CONNECT_PEER) :])
             return
         if data.startswith(_CB_CONNECT_QR_PEER):
             self._send_profile_qr(chat_id, user, data[len(_CB_CONNECT_QR_PEER) :])
+            return
+        if data.startswith(_CB_CONFIG_HISTORY):
+            peer = self._resolve_config_for_user(
+                user, data[len(_CB_CONFIG_HISTORY) :]
+            )
+            if peer:
+                self._show_usage_history(chat_id, user, peer.name)
+            else:
+                self.tg.send_message(chat_id, i18n.t("config_missing"))
+            return
+        if data.startswith(_CB_CONFIG_REPORT):
+            peer = self._resolve_config_for_user(user, data[len(_CB_CONFIG_REPORT) :])
+            if peer:
+                self._show_config_report(chat_id, user, peer.name)
+            else:
+                self.tg.send_message(chat_id, i18n.t("config_missing"))
+            return
+        if data == _CB_CONFIG_REQUEST:
+            self._request_config(chat_id, user)
             return
         if data == _CB_BILLING:
             self._show_billing(chat_id, user)
@@ -640,46 +705,60 @@ class CoreMixin:
             self._admin_list(chat_id)
             return
 
-        # admin per-owner callbacks
-        if data.startswith(_CB_ADMIN_USAGE_HISTORY) and is_admin:
-            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_USAGE_HISTORY) :])
-            if owner:
-                self._admin_usage_history(chat_id, owner)
+        # admin: accounts and their configurations
+        if data.startswith(_CB_ADMIN_OWNER) and is_admin:
+            account = self._resolve_admin_account(data[len(_CB_ADMIN_OWNER) :])
+            if account:
+                self._admin_owner_detail(chat_id, account)
+            else:
+                self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
+            return
+        if data.startswith(_CB_ADMIN_ADD_CONFIG) and is_admin:
+            account = self._resolve_admin_account(data[len(_CB_ADMIN_ADD_CONFIG) :])
+            if account:
+                self._begin_add_config(chat_id, account)
+            else:
+                self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
+            return
+        if data.startswith(_CB_ADMIN_CONFIG) and is_admin:
+            peer = self._resolve_admin_peer_name(data[len(_CB_ADMIN_CONFIG) :])
+            if peer:
+                self._admin_config_detail(chat_id, peer)
             else:
                 self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
-        if data.startswith(_CB_ADMIN_OWNER) and is_admin:
-            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_OWNER) :])
-            if owner:
-                self._admin_owner_detail(chat_id, owner)
+        if data.startswith(_CB_ADMIN_USAGE_HISTORY) and is_admin:
+            peer = self._resolve_admin_peer_name(data[len(_CB_ADMIN_USAGE_HISTORY) :])
+            if peer:
+                self._admin_usage_history(chat_id, peer)
             else:
                 self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_LINK_OWNER) and is_admin:
-            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_LINK_OWNER) :])
-            if owner:
-                self._admin_link_issue(chat_id, owner)
+            account = self._resolve_admin_account(data[len(_CB_ADMIN_LINK_OWNER) :])
+            if account:
+                self._admin_link_issue(chat_id, account)
             else:
-                self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
+                self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
             return
         if data.startswith(_CB_ADMIN_LINK_REVOKE) and is_admin:
-            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_LINK_REVOKE) :])
-            if owner:
-                self._admin_link_revoke(chat_id, owner)
+            account = self._resolve_admin_account(data[len(_CB_ADMIN_LINK_REVOKE) :])
+            if account:
+                self._admin_link_revoke(chat_id, account)
             else:
-                self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
+                self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
             return
         if data.startswith(_CB_ADMIN_CAP_OWNER) and is_admin:
-            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_CAP_OWNER) :])
-            if owner:
-                self._admin_cap_set(chat_id, owner)
+            peer = self._resolve_admin_peer_name(data[len(_CB_ADMIN_CAP_OWNER) :])
+            if peer:
+                self._admin_cap_set(chat_id, peer)
             else:
                 self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_BLOCK_OWNER) and is_admin:
-            owner = self._resolve_admin_peer_name(data[len(_CB_ADMIN_BLOCK_OWNER) :])
-            if owner:
-                self._admin_block_toggle(chat_id, owner)
+            peer = self._resolve_admin_peer_name(data[len(_CB_ADMIN_BLOCK_OWNER) :])
+            if peer:
+                self._admin_block_toggle(chat_id, peer)
             else:
                 self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return

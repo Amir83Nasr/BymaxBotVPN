@@ -9,28 +9,32 @@ Persian-language UI using `getUpdates` long-polling.
 
 ## Features
 
-- **User management**: add/remove WireGuard peers via `pivpn`, with per-peer
-  monthly volume caps (GB).
+- **Accounts and configurations**: one account owns multiple WireGuard
+  configurations. Users can request another configuration from the bot; an
+  admin approves it by adding it to the account. Each configuration has its
+  own monthly volume cap (GB).
 - **Metering**: samples `wg show all dump` every minute, converts cumulative
   counters into per-month deltas (handles counter resets), stores in SQLite.
 - **Billing**: 10,000 Toman per GiB (configurable), monthly cycle on day 1
   (configurable). The account view shows current-month usage/cost and the
   lifetime due, with one-tap payment confirmation. A monthly notice is sent with
   the same account summary.
-- **Usage history**: users can view month-by-month usage history (up to the last
-  6 recorded months) from **حساب من**; admins can open the same history per user
-  from the user detail view.
+- **Usage history**: each configuration has its own month-by-month history
+  (up to the last 6 recorded months) and report, available in **کانفیگ‌ها**;
+  admins can open the same history from a configuration's detail view.
 - **Pay-before-continue** (optional): users with unpaid lifetime dues can be
   auto-blocked until a payment is recorded.
-- **Admin panel** (Persian): review join requests, list users, add user; per
-  user: set cap, block/unblock, issue/revoke invite link, and view usage history.
+- **Admin panel** (Persian): review join requests, list accounts, add account,
+  add a configuration to an account; per configuration: set cap, block/unblock,
+  view usage history; per account: issue/revoke invite link.
 - **Self-service join**: an unbound user taps one button; the bot derives a peer
   name from their id and an admin approves or rejects it.
-- **User panel**: two main actions — receive connection config/QR and view account
-  (usage, debt, payment confirmation, usage history). Support handle is shown in
-  the home summary.
+- **User panel**: two main actions — **کانفیگ‌ها** (list/switch configurations,
+  download a file or QR, and view that configuration's history and report) and
+  **حساب من** (account totals and payment confirmation). Support handle is shown
+  in the account home.
 - **Ephemeral access links**: admin generates a single-use `https://t.me/<bot>?start=<token>`;
-  the user opens it once to bind their Telegram account to their peer.
+  the user opens it once to bind their Telegram account to the owning account.
 - **Bounded DB**: usage audit points older than 7 days are pruned weekly.
 - **Lifetime billing**: dues include all usage since the first month, with
   all recorded payments subtracted.
@@ -46,12 +50,12 @@ vpnmeter/         # all source (one package; runtime deps: requests + segno)
   tg.py           # thin Telegram Bot API client (getUpdates)
   bot/            # Telegram UI: Bot facade + one mixin per area
     core.py       # polling loop, metering thread, dispatch
-    users.py      # home summary, config picker, account view
-    profiles.py   # config + QR delivery with ownership guard
-    payments.py   # one-tap self-confirm payment
-    admin.py      # users, caps, payments, blocks, configs, links
-    flows.py      # text-input state machine
-    helpers.py    # billing math, peer sync, offset persistence
+    users.py      # account home, Configurations section, per-config views
+    profiles.py   # per-config file + QR delivery with account guard
+    payments.py   # one-tap self-confirm payment for the selected config
+    admin.py      # accounts, configs, caps, blocks, links, join approval
+    flows.py      # text-input state machine, add account/config
+    helpers.py    # per-config + account billing math, peer sync, offsets
     callbacks.py  # callback prefixes + conversation states
   i18n.py         # all Persian strings
   timeutil.py     # Asia/Tehran periods, byte formatting
@@ -163,11 +167,12 @@ uv run ruff check .
 Tests are fully offline (fakes for pivpn/wg, temp SQLite). For contribution
 workflow and coding rules, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Demo seed (`python -m vpnmeter dev`, `SEED_USERS=<raw_id>:<peer>`), ۱۰ کاربر:
+Demo seed (`python -m vpnmeter dev`, `SEED_USERS=<raw_id>:<peer>`):
 
-| Peer       | Scenario                                      |
-| ---------- | --------------------------------------------- |
-| `dev.ali`  | cap 10G, partial payment, renamed label       |
+| Peer            | Scenario                                      |
+| --------------- | --------------------------------------------- |
+| `dev.ali`       | account with two configs; cap 10G, partial payment |
+| `dev.ali-laptop`| second config of `dev.ali`, cap 5G            |
 | `dev.amir` | unlimited, partial payment (soroush)          |
 | `dev.sara` | cap 15G, partial payment (soroush)            |
 | `dev.mina` | brand-new, zero usage                         |

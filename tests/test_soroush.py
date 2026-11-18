@@ -119,7 +119,8 @@ def test_soroush_start_token_binds_user():
     bot._dispatch_on("soroush", _upd(777, "/start srtok"))
     user = bot.db.get_user(-777)
     assert user is not None
-    assert user.peer_name == "dev-bob"
+    assert user.account_id == "dev.bob"
+    assert user.selected_peer == "dev-bob"
 
 
 def test_dev_seed_binds_platform_peers():
@@ -131,10 +132,11 @@ def test_dev_seed_binds_platform_peers():
 
         d = tempfile.mkdtemp()
         bot, fake = make_dev_bot(_cfg(os.path.join(d, "t.db")))
-        assert bot.db.get_user(111).peer_name == "dev.ali"
-        assert bot.db.get_user(-222).peer_name == "dev.amir"
+        assert bot.db.get_user(111).account_id == "dev.ali"
+        assert bot.db.get_user(-222).account_id == "dev.amir"
         assert [p.name for p in fake.list_peers()] == [
             "dev.ali",
+            "dev.ali-laptop",
             "dev.amir",
             "dev.sara",
             "dev.mina",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from .. import i18n, timeutil
-from .callbacks import _CB_BILLING, _CB_CONNECT
+from .callbacks import _CB_BILLING, _CB_CONFIGS
 
 log = logging.getLogger(__name__)
 
@@ -18,13 +18,17 @@ class PaymentsMixin:
                 chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
             )
             return
-        period = self._oldest_unpaid_period(user.peer_name)
-        due = self._lifetime_due(user.peer_name)
+        peer = self._selected_config(user)
+        if peer is None:
+            self.tg.send_message(chat_id, i18n.t("config_missing"))
+            return
+        peer_name = peer.name
+        period = self._oldest_unpaid_period(peer_name)
+        due = self._lifetime_due(peer_name)
         if period is None or due <= 0:
             self.tg.send_message(chat_id, i18n.t("pay_already_settled"))
             return
         try:
-            peer_name = user.peer_name
             debt = self._debt_breakdown(peer_name)
             self.db.add_payment(
                 peer_name,
@@ -34,7 +38,7 @@ class PaymentsMixin:
                 user.telegram_id,
                 i18n.t("pay_self_note"),
             )
-            self._unblock_if_settled(peer_name)
+            self._unblock_if_settled(user.account_id)
             after = self._debt_breakdown(peer_name)
             last = after["last"]
             self.tg.send_message(
@@ -47,12 +51,12 @@ class PaymentsMixin:
                 reply_markup=self.tg.keyboard(
                     [
                         [
-                            self.tg.btn(i18n.t("menu_config"), _CB_CONNECT),
+                            self.tg.btn(i18n.t("menu_configs"), _CB_CONFIGS),
                             self.tg.btn(i18n.t("menu_account"), _CB_BILLING),
                         ]
                     ]
                 ),
             )
         except Exception:
-            log.exception("event=pay-confirm-error peer=%s", user.peer_name)
+            log.exception("event=pay-confirm-error peer=%s", peer_name)
             self.tg.send_message(chat_id, i18n.t("error"))

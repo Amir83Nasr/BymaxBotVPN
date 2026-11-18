@@ -71,7 +71,8 @@ STR = {
         "اگر حساب شماست، از منوی اصلی وارد شوید."
     ),
     "link_bound": "✅ اتصال برقرار شد\n\nحساب شما با موفقیت به «{peer}» متصل شد.",
-    # ── USER MENU (2 buttons) ─────────────────────────────────
+    # ── USER MENU ─────────────────────────────────────────────
+    "menu_configs": "⚙️ کانفیگ‌ها",
     "menu_config": "⚙️ دریافت کانفیگ",
     "menu_config_qr": "🔳 دریافت QR کد",
     "menu_account": "📊 حساب من",
@@ -98,6 +99,26 @@ STR = {
     "debt_formula": "🧮 محاسبه: {gb} گیگ × {price} تومان − پرداخت {paid} تومان",
     "debt_note": "ℹ️ بدهی با مصرف یا پرداخت جدید بلافاصله به‌روز می‌شود.",
     "billing_rate_note": "ℹ️ نرخ فعلی: هر گیگابایت {price} تومان",
+    # ── CONFIGURATIONS (هر حساب چند کانفیگ دارد) ───────────────
+    "configs_title": "👤 حساب: {account}\n\n⚙️ کانفیگ مورد نظر را انتخاب کنید:",
+    "configs_empty": "⚠️ هنوز کانفیگی برای این حساب ثبت نشده است.",
+    "configs_count": "🔢 تعداد کانفیگ‌ها: {n}",
+    "config_title": "⚙️ کانفیگ: {name}\n👤 حساب: {account}",
+    "config_usage": "📊 مصرف این ماه: {used} گیگابایت",
+    "config_usage_cap": "📊 مصرف این ماه: {used} / {cap} گیگابایت",
+    "config_btn_file": "📥 فایل کانفیگ",
+    "config_btn_qr": "🔳 کد QR",
+    "config_btn_history": "📈 تاریخچه مصرف",
+    "config_btn_report": "🧾 گزارش مصرف",
+    "config_history_title": "📈 تاریخچه مصرف کانفیگ «{name}»",
+    "config_report_title": "🧾 گزارش مصرف کانفیگ «{name}»",
+    "config_selected": "✅ کانفیگ «{name}» انتخاب شد.",
+    "config_request_btn": "➕ درخواست کانفیگ",
+    "config_request_sent": (
+        "📥 درخواست شما ارسال شد\n\n"
+        "پس از تایید، کانفیگ جدید در همین بخش نمایش داده می‌شود."
+    ),
+    "config_request_admin": "👤 درخواست کانفیگ جدید\nحساب: {account}\nکاربر: {user}",
     # ── CONFIG (دریافت فایل اتصال) ─────────────────────────────
     "connect_pick": "⚙️ دریافت فایل کانفیگ",
     "config_caption": (
@@ -193,6 +214,27 @@ STR = {
     "admin_ttl_hours": "{n} ساعت",
     "admin_cap_ok": "✅ سقف ثبت شد\n\n👤 {peer}\n📅 {period}\n📈 {cap} گیگابایت",
     "admin_no_users": "📭 هیچ کاربری ثبت نشده است.",
+    "admin_add_config_btn": "➕ کانفیگ جدید",
+    "admin_prompt_config_name": (
+        "➕ کانفیگ جدید\n\n"
+        "نام کانفیگ را بفرستید.\n\n"
+        "• فقط حروف لاتین کوچک، عدد، نقطه و خط تیره\n"
+        "• حداکثر ۳۲ کاراکتر"
+    ),
+    "admin_config_added": "✅ کانفیگ «{name}» به حساب «{account}» اضافه شد.",
+    "admin_account_configs": "⚙️ کانفیگ‌های حساب «{account}»",
+    "admin_account_summary": "📊 تعداد کانفیگ‌ها: {n}",
+    "admin_account_not_found": "⚠️ حساب یافت نشد.",
+    "admin_status_active": "فعال",
+    "admin_status_blocked": "مسدود ({why})",
+    "admin_block_reason_admin": "دستی",
+    "admin_block_reason_unpaid": "بدهی",
+    "admin_block_reason_cap": "سقف",
+    "admin_block_reason_unknown": "نامشخص",
+    "admin_cap_label": "📏 سقف: {cap} گیگابایت",
+    "admin_cap_unlimited_label": "📏 سقف: نامحدود",
+    "admin_unblocked": "آزاد شد.",
+    "admin_blocked_manual": "مسدود شد (دستی).",
     # ── ADMIN / ADD PROFILE ───────────────────────────────────
     "admin_op_link": "🔗 دریافت لینک اتصال",
     "admin_op_history": "📈 تاریخچه مصرف",

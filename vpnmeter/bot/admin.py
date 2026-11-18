@@ -1,4 +1,4 @@
-"""Admin flows: join approval, users, caps, payments, blocks, links."""
+"""Admin flows: join approval, accounts, configurations, caps, blocks, links."""
 
 from __future__ import annotations
 
@@ -9,8 +9,10 @@ from ..links import build_link, build_soroush_invite, make_token
 from ..pivpn import PivpnError
 from .callbacks import (
     _CB_ADMIN,
+    _CB_ADMIN_ADD_CONFIG,
     _CB_ADMIN_BLOCK_OWNER,
     _CB_ADMIN_CAP_OWNER,
+    _CB_ADMIN_CONFIG,
     _CB_ADMIN_JOIN_NO,
     _CB_ADMIN_JOIN_OK,
     _CB_ADMIN_LINK_OWNER,
@@ -39,6 +41,17 @@ class AdminMixin:
     def _begin_add_user(self, chat_id: int) -> None:
         self._ask_name(chat_id)
 
+    def _begin_add_config(self, chat_id: int, account_id: str) -> None:
+        self._state[chat_id] = {
+            "state": State.ADMIN_ADD_CONFIG_NAME,
+            "account": account_id,
+        }
+        self.tg.send_message(
+            chat_id,
+            i18n.t("admin_prompt_config_name"),
+            reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
+        )
+
     # ── INVITE LINKS ──────────────────────────────────────────
     def _ttl_label(self) -> str:
         hours = self.cfg.ephemeral_ttl_hours
@@ -62,6 +75,7 @@ class AdminMixin:
     ) -> bool:
         """Send the customer-ready invite text (single message)."""
         link = self._issue_link(chat_id, peer_name)
+        account_id = self.db.get_owner_id_for_peer(peer_name) or peer_name
         if link is None:
             self.tg.send_message(
                 chat_id,
@@ -74,7 +88,7 @@ class AdminMixin:
             [
                 self.tg.btn(
                     i18n.t("admin_link_revoke_btn"),
-                    self._admin_cb(_CB_ADMIN_LINK_REVOKE, peer_name),
+                    self._admin_cb(_CB_ADMIN_LINK_REVOKE, account_id),
                 )
             ]
         ]
@@ -88,7 +102,7 @@ class AdminMixin:
                 i18n.t(
                     "admin_link_msg_text",
                     url=url_block,
-                    owner=html.escape(peer_name),
+                    owner=html.escape(account_id),
                     price=timeutil.format_toman_fa(self.cfg.price_per_gb_toman),
                     ttl=ttl,
                 )
@@ -104,7 +118,7 @@ class AdminMixin:
                 i18n.t(
                     "admin_link_msg_text",
                     url=link,
-                    owner=peer_name,
+                    owner=account_id,
                     price=timeutil.format_toman_fa(self.cfg.price_per_gb_toman),
                     ttl=ttl,
                 )
@@ -116,8 +130,8 @@ class AdminMixin:
             )
         return True
 
-    def _admin_link_revoke(self, chat_id: int, peer_name: str) -> None:
-        removed = self.db.revoke_ephemeral_for_peer(peer_name)
+    def _admin_link_revoke(self, chat_id: int, account_id: str) -> None:
+        removed = self.db.revoke_ephemeral_for_owner(account_id)
         text = (
             i18n.t("admin_link_revoked")
             if removed
@@ -127,13 +141,13 @@ class AdminMixin:
             [
                 self.tg.btn(
                     i18n.t("admin_link_new_btn"),
-                    self._admin_cb(_CB_ADMIN_LINK_OWNER, peer_name),
+                    self._admin_cb(_CB_ADMIN_LINK_OWNER, account_id),
                 )
             ],
             [
                 self.tg.btn(
                     i18n.t("admin_nav_detail"),
-                    self._admin_cb(_CB_ADMIN_OWNER, peer_name),
+                    self._admin_cb(_CB_ADMIN_OWNER, account_id),
                 )
             ],
         ]
@@ -175,66 +189,118 @@ class AdminMixin:
             except TelegramError:
                 continue
 
+    # ── ACCOUNTS (parent entity) ─────────────────────────────
     def _admin_list(self, chat_id: int) -> None:
-        peers = self.db.list_peers()
-        if not peers:
+        accounts = self.db.list_owner_ids()
+        if not accounts:
             self.tg.send_message(chat_id, i18n.t("admin_no_users"))
             return
         period = timeutil.current_period()
         scored = []
-        for peer in peers:
-            rx, tx, _cap = self.db.get_peer_month_total(peer.name, period)
-            due = self._lifetime_due(peer.name)
-            scored.append((due, rx + tx, peer.disabled, peer.name))
+        for account in accounts:
+            rx, tx, _cap = self.db.get_owner_month_total(account, period)
+            due = self._owner_debt_breakdown(account)["due"]
+            blocked = any(p.disabled for p in self.db.list_peers_for_owner(account))
+            count = len(self.db.list_peers_for_owner(account))
+            scored.append((due, rx + tx, blocked, account, count))
         # blocked first, then highest debt, then highest usage
         scored.sort(key=lambda r: (not r[2], -r[0], -r[1]))
         rows = []
-        for _due, _total_bytes, blocked, name in scored:
+        for _due, _total_bytes, blocked, account, count in scored:
             icon = "🔴" if blocked else "👤"
-            label = f"      {icon}    {name}      "
-            rows.append([self.tg.btn(label, self._admin_cb(_CB_ADMIN_OWNER, name))])
+            label = f"{icon} {account} ({count})"
+            rows.append([self.tg.btn(label, self._admin_cb(_CB_ADMIN_OWNER, account))])
         rows.append([self.tg.btn(i18n.t("back"), _CB_ADMIN)])
         self.tg.send_message(
             chat_id,
-            "کاربر را انتخاب کنید:",
+            i18n.t("admin_list_users"),
             reply_markup=self.tg.keyboard(rows),
         )
 
-    def _admin_owner_detail(self, chat_id: int, peer_name: str) -> None:
+    def _admin_owner_detail(self, chat_id: int, account_id: str) -> None:
+        configs = self.db.list_peers_for_owner(account_id)
+        if not configs:
+            self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
+            return
+        debt = self._owner_debt_breakdown(account_id)
+        lines = [
+            i18n.t("billing_account_name", name=account_id),
+            i18n.t("admin_account_summary", n=timeutil.to_fa_digits(str(len(configs)))),
+            "",
+            *self._owner_report(account_id, include_due=False),
+            "",
+            i18n.t("billing_current_due", amount=timeutil.format_toman_fa(debt["due"]))
+            if debt["due"] > 0
+            else i18n.t("billing_settled"),
+        ]
+        rows = [
+            [
+                self.tg.btn(
+                    f"⚙️ {p.display_name}", self._admin_cb(_CB_ADMIN_CONFIG, p.name)
+                )
+            ]
+            for p in configs
+        ]
+        rows += [
+            [
+                self.tg.btn(
+                    i18n.t("admin_add_config_btn"),
+                    self._admin_cb(_CB_ADMIN_ADD_CONFIG, account_id),
+                ),
+                self.tg.btn(
+                    i18n.t("admin_op_link"),
+                    self._admin_cb(_CB_ADMIN_LINK_OWNER, account_id),
+                ),
+            ],
+            [self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)],
+        ]
+        self.tg.send_message(
+            chat_id, i18n.with_header("\n".join(lines)), reply_markup=self.tg.keyboard(rows)
+        )
+
+    # ── CONFIGURATIONS (child entity) ────────────────────────
+    def _admin_config_detail(self, chat_id: int, peer_name: str) -> None:
         peer = self.db.get_peer(peer_name)
         if peer is None:
-            self.tg.send_message(chat_id, "کاربر یافت نشد.")
+            self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         period = timeutil.current_period()
         _rx, _tx, cap_gb = self.db.get_peer_month_total(peer_name, period)
         debt = self._debt_breakdown(peer_name)
-        reason_fa = {"admin": "دستی", "unpaid": "بدهی", "cap": "سقف"}
+        reason_keys = {
+            "admin": "admin_block_reason_admin",
+            "unpaid": "admin_block_reason_unpaid",
+            "cap": "admin_block_reason_cap",
+        }
         if peer.disabled:
-            why = reason_fa.get(peer.blocked_reason, peer.blocked_reason) or "نامشخص"
-            status = f"مسدود ({why})"
-        else:
-            status = "فعال"
-        cap_label = (
-            f"📏 سقف: {timeutil.to_fa_digits(str(cap_gb))} گیگابایت"
-            if cap_gb
-            else "📏 سقف: نامحدود"
-        )
-        if debt["due"] > 0:
-            due_line = i18n.t(
-                "billing_current_due",
-                amount=timeutil.format_toman_fa(debt["due"]),
+            key = reason_keys.get(peer.blocked_reason)
+            why = i18n.t(key) if key else peer.blocked_reason or i18n.t(
+                "admin_block_reason_unknown"
             )
+            status = i18n.t("admin_status_blocked", why=why)
         else:
-            due_line = i18n.t("billing_settled")
-
+            status = i18n.t("admin_status_active")
+        cap_label = (
+            i18n.t(
+                "admin_cap_label", cap=timeutil.to_fa_digits(str(cap_gb))
+            )
+            if cap_gb
+            else i18n.t("admin_cap_unlimited_label")
+        )
+        due_line = (
+            i18n.t(
+                "billing_current_due", amount=timeutil.format_toman_fa(debt["due"])
+            )
+            if debt["due"] > 0
+            else i18n.t("billing_settled")
+        )
         lines = [
-            f"👤 حساب: {peer.name}",
+            i18n.t("config_title", name=peer.display_name, account=peer.owner_id),
             f"📌 وضعیت: {status}",
             "",
             i18n.t("billing_month", period=timeutil.period_label_fa(period)),
             i18n.t(
-                "billing_month_usage",
-                gb=timeutil.to_fa_digits(str(debt["month_gb"])),
+                "billing_month_usage", gb=timeutil.to_fa_digits(str(debt["month_gb"]))
             ),
             i18n.t(
                 "billing_month_cost",
@@ -266,25 +332,30 @@ class AdminMixin:
                     ),
                     self.tg.btn(
                         i18n.t("admin_op_link"),
-                        self._admin_cb(_CB_ADMIN_LINK_OWNER, peer_name),
+                        self._admin_cb(_CB_ADMIN_LINK_OWNER, peer.owner_id),
                     ),
                 ],
-                [self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)],
+                [
+                    self.tg.btn(
+                        i18n.t("back"), self._admin_cb(_CB_ADMIN_OWNER, peer.owner_id)
+                    )
+                ],
             ]
         )
         self.tg.send_message(
             chat_id, i18n.with_header("\n".join(lines)), reply_markup=kb
         )
 
-    def _admin_link_issue(self, chat_id: int, peer_name: str) -> None:
-        if self.db.get_peer(peer_name) is None:
-            self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
+    def _admin_link_issue(self, chat_id: int, account_id: str) -> None:
+        peer_name = self.db.representative_peer_for_owner(account_id)
+        if peer_name is None:
+            self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
             return
         nav_rows = [
             [
                 self.tg.btn(
                     i18n.t("admin_nav_detail"),
-                    self._admin_cb(_CB_ADMIN_OWNER, peer_name),
+                    self._admin_cb(_CB_ADMIN_OWNER, account_id),
                 )
             ],
         ]
@@ -301,18 +372,18 @@ class AdminMixin:
     def _admin_block_toggle(self, chat_id: int, peer_name: str) -> None:
         peer = self.db.get_peer(peer_name)
         if peer is None:
-            self.tg.send_message(chat_id, "کاربر یافت نشد.")
+            self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         try:
             if peer.disabled:
                 self.pivpn.enable(peer.name)
                 self.db.set_peer_blocked(peer.name, False, "")
-                self.tg.send_message(chat_id, "آزاد شد.")
+                self.tg.send_message(chat_id, i18n.t("admin_unblocked"))
             else:
                 self.pivpn.disable(peer.name)
                 self.db.set_peer_blocked(peer.name, True, "admin")
-                self.tg.send_message(chat_id, "مسدود شد (دستی).")
-            self._admin_owner_detail(chat_id, peer_name)
+                self.tg.send_message(chat_id, i18n.t("admin_blocked_manual"))
+            self._admin_config_detail(chat_id, peer_name)
         except PivpnError as e:
             self.tg.send_message(chat_id, f"{e}")
 
@@ -322,8 +393,7 @@ class AdminMixin:
             self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         lines = [
-            i18n.t("usage_history_title"),
-            i18n.t("usage_history_account", name=peer.name),
+            i18n.t("config_history_title", name=peer.display_name),
             "",
             *self._usage_history_lines(peer_name),
         ]

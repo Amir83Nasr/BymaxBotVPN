@@ -44,6 +44,67 @@ def test_display_name_and_blocked_reason_roundtrip():
     db.close()
 
 
+def test_multiple_configs_share_one_account_with_independent_usage():
+    db = _db()
+    db.upsert_peer("ali.mobile", "KA", "10.1.1.2", 1)
+    db.upsert_peer("ali.laptop", "KB", "10.1.1.3", 1)
+    db.upsert_peer("bob", "KC", "10.1.1.4", 1)
+    assert db.list_owner_ids() == ["ali", "bob"]
+    assert [p.name for p in db.list_peers_for_owner("ali")] == [
+        "ali.laptop",
+        "ali.mobile",
+    ]
+    db.bind_user(100, "ali.mobile", "Ali", False)
+    user = db.get_user(100)
+    assert user.account_id == "ali"
+    assert user.selected_peer == "ali.mobile"
+    assert db.set_selected_peer(100, "ali.laptop")
+    assert not db.set_selected_peer(100, "bob")
+    assert db.get_user(100).selected_peer == "ali.laptop"
+
+    period = "2026-08"
+    db.add_month_delta("ali.mobile", period, 1024**3, 0)
+    db.add_month_delta("ali.laptop", period, 0, 2 * 1024**3)
+    assert db.get_peer_month_total("ali.mobile", period)[:2] == (1024**3, 0)
+    assert db.get_peer_month_total("ali.laptop", period)[:2] == (0, 2 * 1024**3)
+    assert db.get_owner_month_total("ali", period)[:2] == (1024**3, 2 * 1024**3)
+    assert db.owner_lifetime_usage("ali") == (1024**3, 2 * 1024**3)
+
+    db.add_payment("ali.mobile", period, 5000, 1, 1)
+    assert db.total_paid_all("ali.mobile") == 5000
+    assert db.total_paid_owner_all("ali") == 5000
+    assert db.total_paid_owner_all("bob") == 0
+    assert len(db.list_owner_payments("ali")) == 1
+    db.close()
+
+
+def test_legacy_one_to_one_database_migrates_to_account_grouping():
+    import sqlite3
+
+    path = os.path.join(tempfile.mkdtemp(), "legacy.db")
+    db = DB(path)
+    db.upsert_peer("ali-mob1", "KA", "10.1.1.2", 1)
+    db.upsert_peer("ali-mob2", "KB", "10.1.1.3", 1)
+    db.bind_user(100, "ali-mob1", "Ali", False)
+    with db._tx() as c:
+        c.execute("PRAGMA user_version=2")
+        c.execute("UPDATE peers SET owner_id=name")
+        c.execute("UPDATE users SET peer_name='ali.mob1'")
+    db.close()
+    raw = sqlite3.connect(path)
+    raw.execute("UPDATE users SET peer_name='ali.mob1'")
+    raw.commit()
+    raw.close()
+
+    migrated = DB(path)
+    assert migrated.list_owner_ids() == ["ali"]
+    assert len(migrated.list_peers_for_owner("ali")) == 2
+    user = migrated.get_user(100)
+    assert user.account_id == "ali"
+    assert user.selected_peer == "ali-mob1"
+    migrated.close()
+
+
 def test_payments_and_usage_are_per_peer():
     db = _db()
     db.upsert_peer("alice-m1", "KA", "10.1.1.2", 1)

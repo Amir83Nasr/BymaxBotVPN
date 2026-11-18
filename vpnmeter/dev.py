@@ -12,7 +12,8 @@ usable immediately without invite links:
 `SEED_USERS=<raw_id>:dev.ali,<raw_id>:dev.sara` (soroush peers are stored
 negative — see `_SOROUSH_PEERS`).
 
-Demo dataset (10 users, one account = one config):
+Demo dataset: accounts own one or more configurations. dev.ali has two
+configurations so the Configurations section can be exercised end to end.
 
 - dev.ali: capped (10G), partial payment, renamed label.
 - dev.amir: unlimited, partial payment (soroush).
@@ -47,6 +48,7 @@ _MB = 1024**2
 # (peer, pubkey, ip, cur_rx, cur_tx, prev_rx, prev_tx)
 _DEV_PEERS: tuple[tuple[str, str, str, int, int, int, int], ...] = (
     ("dev.ali", "K1", "10.164.29.10", int(2.5 * _GB), 1 * _GB, 3 * _GB, int(1.2 * _GB)),
+    ("dev.ali-laptop", "K1b", "10.164.29.20", int(0.5 * _GB), 0, int(0.2 * _GB), 0),
     ("dev.amir", "K2", "10.164.29.11", int(2.5 * _GB), 1 * _GB, int(1.5 * _GB), int(0.5 * _GB)),
     ("dev.sara", "K3", "10.164.29.12", int(1.2 * _GB), int(0.4 * _GB), int(0.8 * _GB), int(0.2 * _GB)),
     ("dev.mina", "K4", "10.164.29.13", 0, 0, 0, 0),
@@ -61,6 +63,7 @@ _DEV_PEERS: tuple[tuple[str, str, str, int, int, int, int], ...] = (
 # peer -> cap GB (0 = unlimited, omitted = unlimited)
 _DEV_CAPS: dict[str, int] = {
     "dev.ali": 10,
+    "dev.ali-laptop": 5,
     "dev.sara": 15,
     "dev.omid": 30,
     "dev.nima": 20,

@@ -86,6 +86,59 @@ class HelpersMixin:
             "last": payments[0] if payments else None,
         }
 
+    def _owner_debt_breakdown(self, account_id: str) -> dict:
+        """Account-level debt aggregated over all of its configurations."""
+        rx, tx = self.db.owner_lifetime_usage(account_id)
+        gb = (rx + tx + 1024**3 - 1) // (1024**3)
+        price = max(1, self.cfg.price_per_gb_toman)
+        cur_rx, cur_tx, _cap = self.db.get_owner_month_total(
+            account_id, timeutil.current_period()
+        )
+        month_gb = (cur_rx + cur_tx + 1024**3 - 1) // (1024**3)
+        paid = self.db.total_paid_owner_all(account_id)
+        payments = self.db.list_owner_payments(account_id)
+        return {
+            "due": max(0, gb * price - paid),
+            "gb": gb,
+            "price": price,
+            "month_gb": month_gb,
+            "paid": paid,
+            "last": payments[0] if payments else None,
+        }
+
+    def _owner_report(self, account_id: str, *, include_due: bool = True) -> list[str]:
+        """Shared account report across every configuration of that account."""
+        debt = self._owner_debt_breakdown(account_id)
+        lines = [
+            i18n.t(
+                "billing_month",
+                period=timeutil.period_label_fa(timeutil.current_period()),
+            ),
+            i18n.t(
+                "billing_month_usage", gb=timeutil.to_fa_digits(str(debt["month_gb"]))
+            ),
+            i18n.t(
+                "billing_month_cost",
+                amount=timeutil.format_toman_fa(debt["month_gb"] * debt["price"]),
+            ),
+        ]
+        if include_due:
+            lines.append("")
+            if debt["due"] > 0:
+                lines.append(
+                    i18n.t(
+                        "billing_current_due",
+                        amount=timeutil.format_toman_fa(debt["due"]),
+                    )
+                )
+            else:
+                lines.append(i18n.t("billing_settled"))
+        lines.append("")
+        lines.append(
+            i18n.t("billing_rate_note", price=timeutil.format_toman_fa(debt["price"]))
+        )
+        return lines
+
     def _account_report(
         self, peer_name: str, *, include_due: bool = True
     ) -> list[str]:
@@ -167,6 +220,27 @@ class HelpersMixin:
             return matches[0]
         return None
 
+    def _resolve_config_for_user(self, user, token: str):
+        """Resolve a possibly truncated callback token to the user's config."""
+        if not user or not token:
+            return None
+        configs = self.db.list_peers_for_owner(user.account_id)
+        for peer in configs:
+            if peer.name == token:
+                return peer
+        matches = [p for p in configs if p.name.startswith(token)]
+        return matches[0] if len(matches) == 1 else None
+
+    def _resolve_admin_account(self, token: str) -> str | None:
+        """Resolve a callback token to an account id (handles truncation)."""
+        if not token:
+            return None
+        accounts = self.db.list_owner_ids()
+        if token in accounts:
+            return token
+        matches = [a for a in accounts if a.startswith(token)]
+        return matches[0] if len(matches) == 1 else None
+
     @staticmethod
     def _admin_cb(prefix: str, peer_name: str) -> str:
         """Build admin callback data within Telegram's 64-byte limit."""
@@ -186,31 +260,34 @@ class HelpersMixin:
         """Compatibility alias: lifetime unpaid amount (includes the given period)."""
         return self._lifetime_due(peer_name)
 
-    def _unblock_if_settled(self, peer_name: str) -> int:
-        """Re-enable a peer auto-blocked for unpaid/cap once settled.
+    def _unblock_if_settled(self, account_id: str) -> int:
+        """Re-enable an account's auto-blocked configurations once settled.
 
-        Only touches peers whose blocked_reason is 'unpaid' or 'cap' (auto),
-        never 'admin'-blocked peers.
+        Only touches configurations whose blocked_reason is 'unpaid' or 'cap';
+        admin-blocked ones are never re-enabled here.
         """
-        peer = self.db.get_peer(peer_name)
-        if peer is None or not peer.disabled or peer.blocked_reason not in ("unpaid", "cap"):
-            return 0
-        lifetime_due = self._lifetime_due(peer_name)
-        period = timeutil.current_period()
-        rx, tx, cap_gb = self.db.get_peer_month_total(peer_name, period)
+        due = self._owner_debt_breakdown(account_id)["due"]
+        rx, tx, cap_gb = self.db.get_owner_month_total(
+            account_id, timeutil.current_period()
+        )
         over_cap = cap_gb > 0 and (rx + tx) / (1024**3) >= cap_gb
-        if peer.blocked_reason == "unpaid" and lifetime_due > 0:
-            return 0
-        if peer.blocked_reason == "cap" and over_cap:
-            return 0
-        try:
-            self.pivpn.enable(peer.name)
-            self.db.set_peer_blocked(peer.name, False, "")
-            log.info("event=peers-reenabled count=1 peer=%s", peer_name)
-            return 1
-        except PivpnError as e:
-            log.warning("event=reenable-error peer=%s err=%s", peer.name, e)
-            return 0
+        reenabled = 0
+        for peer in self.db.list_peers_for_owner(account_id):
+            if not peer.disabled or peer.blocked_reason not in ("unpaid", "cap"):
+                continue
+            if peer.blocked_reason == "unpaid" and due > 0:
+                continue
+            if peer.blocked_reason == "cap" and over_cap:
+                continue
+            try:
+                self.pivpn.enable(peer.name)
+                self.db.set_peer_blocked(peer.name, False, "")
+                reenabled += 1
+            except PivpnError as e:
+                log.warning("event=reenable-error peer=%s err=%s", peer.name, e)
+        if reenabled:
+            log.info("event=peers-reenabled count=%d account=%s", reenabled, account_id)
+        return reenabled
 
     def _reload_peers(self) -> int:
         """Sync peers table from pivpn -l (idempotent)."""

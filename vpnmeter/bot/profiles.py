@@ -6,17 +6,17 @@ import io
 
 from .. import i18n
 from ..pivpn import PivpnError
-from .callbacks import _CB_CONNECT_QR_PEER
+from .callbacks import _CB_CONFIG_SELECT, _CB_CONNECT_QR_PEER
 
 
 class ProfilesMixin:
     # ── OWNERSHIP GUARD ──────────────────────────────────────
     def _owner_peer(self, user, peer_name: str):
-        """Return the Peer if it is the user's bound config, else None."""
+        """Return the Peer if it belongs to the user's account, else None."""
         if not user:
             return None
         peer = self.db.get_peer(peer_name)
-        if peer is None or peer.name != user.peer_name:
+        if peer is None or peer.owner_id != user.account_id:
             return None
         return peer
 
@@ -25,9 +25,12 @@ class ProfilesMixin:
             [
                 [
                     self.tg.btn(
-                        i18n.t("menu_config_qr"), _CB_CONNECT_QR_PEER + peer_name
+                        i18n.t("config_btn_qr"), _CB_CONNECT_QR_PEER + peer_name[:50]
                     ),
-                ]
+                ],
+                [
+                    self.tg.btn(i18n.t("back"), _CB_CONFIG_SELECT + peer_name[:50]),
+                ],
             ]
         )
 
