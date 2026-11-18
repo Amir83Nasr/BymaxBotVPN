@@ -77,6 +77,10 @@
 
 ### Fixed
 
+- **Adding configurations:** a config added by an admin (directly from the
+  account view or by approving a request) now reaches the account's users with
+  its `.conf` file. In dev mode the fake PiVPN backend actually registers new
+  peers, so they are downloadable instead of existing only in the database.
 - **Temporary bot API outages:** a `502 Bad Gateway` from `getMe` no longer
   kills a single-platform process at startup. Transient (5xx/network) errors
   keep the poll loop alive with exponential backoff, and the bot username is

@@ -177,7 +177,22 @@ class FlowsMixin:
         )
         if req is not None:
             self.db.set_config_request_status(request_id, "approved")
-            self._notify(req["telegram_id"], i18n.t("config_request_approved", peer=name))
+        for user in self.db.list_users_for_owner(account_id):
+            text = (
+                i18n.t("config_request_approved", peer=name)
+                if req is not None and user.telegram_id == req["telegram_id"]
+                else i18n.t("config_added_user", peer=name)
+            )
+            try:
+                self._notify(user.telegram_id, text)
+                self._send_profile_config(user.telegram_id, user, name)
+            except Exception:
+                log.warning(
+                    "event=config-added-delivery-error uid=%s peer=%s",
+                    user.telegram_id,
+                    name,
+                    exc_info=True,
+                )
 
     def _state_join_name(self, chat_id: int, st: dict, text: str) -> None:
         from ..pivpn import assert_name

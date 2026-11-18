@@ -92,7 +92,9 @@ def make_dev_bot(cfg: Config) -> tuple[Bot, FakePivpn]:
     """Build a production-shaped Bot on fakes. Shared by `dev` and tests."""
     if not cfg.soroush_state_path:
         raise SystemExit("SOROUSH_STATE_PATH is required")
-    bot = Bot(cfg, dry_run_pivpn=True)
+    # FakePivpn implements the mutating API safely, so let creation flows run
+    # for real: a dry run would skip adding the peer and leave no config file.
+    bot = Bot(cfg, dry_run_pivpn=False)
     fake = FakePivpn()
     bot.pivpn = fake
     bot.meter._pivpn = fake

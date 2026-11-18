@@ -57,7 +57,9 @@ class FakePivpn:
 
     def add(self, name):
         self.add_calls.append(name)
-        self.add_test_peer(name, f"PUBKEY-{name}", "10.164.29.99")
+        ip = "10.164.29.99"
+        self.add_test_peer(name, f"PUBKEY-{name}", ip)
+        self.configs[name] = f"[Interface]\nAddress = {ip}/32\n"
         return "ok"
 
     def remove(self, name):

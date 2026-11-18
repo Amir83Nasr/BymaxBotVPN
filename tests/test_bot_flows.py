@@ -77,7 +77,7 @@ class _TG:
 def _bot():
     d = tempfile.mkdtemp()
     db_path = os.path.join(d, "t.db")
-    bot = Bot(_cfg(db_path), dry_run_pivpn=True)
+    bot = Bot(_cfg(db_path), dry_run_pivpn=False)
     bot._bot_username = "example_bot"
     bot.pivpn = FakePivpn()
     bot.pivpn.add_test_peer(
@@ -343,6 +343,7 @@ def test_admin_can_approve_config_request_from_requests():
     assert len(notices) == 1
     assert notices[0][0] == 100
     assert "amir.nasr-tablet" in notices[0][1]
+    assert (100, "amir.nasr-tablet.conf") in bot.tg.documents
 
 
 def test_admin_can_reject_config_request_from_requests():
@@ -685,7 +686,10 @@ def test_admin_can_add_a_configuration_to_an_existing_account():
     bot._handle_message(_msg(1, "amir.nasr-tablet"))
     assert bot.db.get_owner_id_for_peer("amir.nasr-tablet") == "amir.nasr"
     assert len(bot.db.list_peers_for_owner("amir.nasr")) == 3
-    assert "amir.nasr-tablet" in bot.tg.messages[-1][1]
+    assert any(uid == 1 and "amir.nasr-tablet" in text for uid, text in bot.tg.messages)
+    assert any(uid == 100 and "amir.nasr-tablet" in text for uid, text in bot.tg.messages)
+    assert (100, "amir.nasr-tablet.conf") in bot.tg.documents
+    assert "amir.nasr" in bot.tg.document_captions[-1]
 
 
 def test_admin_list_shows_accounts_and_config_counts():
