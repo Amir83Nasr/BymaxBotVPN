@@ -10,7 +10,7 @@ import pytest
 from vpnmeter.__main__ import _parse_args
 from vpnmeter.bot import Bot
 from vpnmeter.config import Config
-from vpnmeter.tg import Soroush
+from vpnmeter.tg import Soroush, TelegramError
 
 
 def _cfg(**overrides) -> Config:
@@ -150,5 +150,36 @@ def test_start_polls_soroush_only(monkeypatch):
         calls = _stub_start(bot, monkeypatch)
         bot.start()
         assert calls == ["soroush"]
+    finally:
+        bot.db.close()
+
+
+def test_start_survives_transient_getme_error(monkeypatch):
+    """A 502 at boot is an outage, not a reason to kill a single-platform bot."""
+    bot = Bot(_cfg(platform="soroush", telegram_bot_token="", meter_enabled=False))
+    try:
+        calls = _stub_start(bot, monkeypatch)
+
+        def down():
+            raise TelegramError("api error: Bad Gateway (502)", status_code=502)
+
+        bot.soroush.me = down
+        bot.start()
+        assert calls == ["soroush"]
+    finally:
+        bot.db.close()
+
+
+def test_start_still_fails_on_bad_token(monkeypatch):
+    bot = Bot(_cfg(platform="soroush", telegram_bot_token="", meter_enabled=False))
+    try:
+        _stub_start(bot, monkeypatch)
+
+        def unauthorized():
+            raise TelegramError("api error: Not Found (404)", status_code=404)
+
+        bot.soroush.me = unauthorized
+        with pytest.raises(TelegramError, match="Not Found"):
+            bot.start()
     finally:
         bot.db.close()

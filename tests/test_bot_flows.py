@@ -97,20 +97,21 @@ def test_user_menu_has_two_buttons():
     assert [b["callback_data"] for row in rows for b in row] == ["cfgs", "bill"]
 
 
-def test_configurations_list_and_switch_keeps_account_as_parent():
+def test_configurations_list_and_config_actions_are_scoped_to_account():
     bot = _bot()
     bot._show_configs(100, bot.db.get_user(100))
-    codes = [
-        b["callback_data"]
-        for row in bot.tg.last_markup["inline_keyboard"]
-        for b in row
-    ]
+    rows = bot.tg.last_markup["inline_keyboard"]
+    codes = [b["callback_data"] for row in rows for b in row]
     assert codes == [
         "cf<amir.nasr",
         "cf<amir.nasr-laptop",
         "cqr",
         "back",
     ]
+    assert [b["text"] for row in rows for b in row][:2] == [
+        "amir.nasr",
+        "amir.nasr-laptop",
+    ]  # no "selected configuration" marker
     bot._handle_callback(
         {
             "id": "cb1",
@@ -120,7 +121,7 @@ def test_configurations_list_and_switch_keeps_account_as_parent():
         }
     )
     assert bot.db.get_user(100).account_id == "amir.nasr"
-    assert bot.db.get_user(100).selected_peer == "amir.nasr-laptop"
+    assert bot.db.get_user(100).selected_peer == "amir.nasr"  # clicking does not select
     codes = [
         b["callback_data"]
         for row in bot.tg.last_markup["inline_keyboard"]
@@ -202,6 +203,21 @@ def test_self_confirm_payment_zeroes_debt_in_one_step():
     assert bot._peer_due("amir.nasr", prev) == 0
 
 
+def test_self_confirm_payment_settles_every_configuration_of_an_account():
+    bot = _bot()
+    user = bot.db.get_user(100)
+    current = timeutil.current_period()
+    bot.db.add_month_delta("amir.nasr", current, 2 * 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr-laptop", current, 1024**3, 0)
+    bot.db.set_selected_peer(100, "amir.nasr-laptop")
+    assert bot._owner_debt_breakdown("amir.nasr")["due"] == 30_000
+    bot._pay_confirm(100, user)
+    assert bot._owner_debt_breakdown("amir.nasr")["due"] == 0
+    assert bot._lifetime_due("amir.nasr") == 0
+    assert bot._lifetime_due("amir.nasr-laptop") == 0
+    assert bot.db.total_paid_owner_all("amir.nasr") == 30_000
+
+
 def test_user_home_menu_is_compact_like_admin():
     bot = _bot()
     bot._show_menu(100, {"id": 100})
@@ -215,15 +231,18 @@ def test_billing_report_shows_month_due_and_rate():
     prev = timeutil.previous_period(timeutil.current_period())
     bot.db.add_month_delta("amir.nasr", prev, 1024**3, 0)
     bot.db.add_month_delta("amir.nasr", timeutil.current_period(), 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr-laptop", timeutil.current_period(), 1024**3, 0)
     bot._show_billing(100, bot.db.get_user(100))
     text = bot.tg.messages[-1][1]
     assert "📊 مصرف و حساب" in text
     assert "👤 نام حساب:" in text
+    assert "🔢 تعداد کانفیگ‌ها: ۲" in text
     assert "📅 ماه:" in text
-    assert "📈 مصرف ماه" in text
-    assert "💰 هزینه ماه" in text
-    assert "بدهی فعلی" in text
+    assert "📈 مصرف ماه: ۲ گیگابایت" in text  # both configurations combined
+    assert "💰 هزینه ماه: ۲۰٬۰۰۰ تومان" in text
+    assert "بدهی فعلی: ۳۰٬۰۰۰ تومان" in text  # lifetime, across both configurations
     assert "نرخ فعلی" in text and "هر گیگابایت" in text
+    assert "amir.nasr-laptop" not in text
     assert "هزینه کل" not in text
     assert "پرداخت‌ها" not in text
     assert (

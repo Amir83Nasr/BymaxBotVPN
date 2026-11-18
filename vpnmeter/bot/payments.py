@@ -1,4 +1,4 @@
-"""Self-confirm payment: one tap settles the whole outstanding debt."""
+"""Self-confirm payment: one tap settles the whole account's debt."""
 
 from __future__ import annotations
 
@@ -18,34 +18,27 @@ class PaymentsMixin:
                 chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
             )
             return
-        peer = self._selected_config(user)
-        if peer is None:
-            self.tg.send_message(chat_id, i18n.t("config_missing"))
-            return
-        peer_name = peer.name
-        period = self._oldest_unpaid_period(peer_name)
-        due = self._lifetime_due(peer_name)
-        if period is None or due <= 0:
+        account = user.account_id
+        due = self._owner_debt_breakdown(account)["due"]
+        plan = self._owner_payment_plan(account, due) if due > 0 else []
+        if not plan:
             self.tg.send_message(chat_id, i18n.t("pay_already_settled"))
             return
         try:
-            debt = self._debt_breakdown(peer_name)
-            self.db.add_payment(
-                peer_name,
-                period,
-                due,
-                debt["gb"],
-                user.telegram_id,
-                i18n.t("pay_self_note"),
-            )
-            self._unblock_if_settled(user.account_id)
-            after = self._debt_breakdown(peer_name)
-            last = after["last"]
+            note = i18n.t("pay_self_note")
+            for peer_name, period, amount, gb_paid in plan:
+                self.db.add_payment(
+                    peer_name, period, amount, gb_paid, user.telegram_id, note
+                )
+            self._unblock_if_settled(account)
+            after = self._owner_debt_breakdown(account)["due"]
+            payments = self.db.list_owner_payments(account)
+            last = payments[0] if payments else None
             self.tg.send_message(
                 chat_id,
                 i18n.t(
                     "pay_confirmed",
-                    due=timeutil.format_toman_fa(after["due"]),
+                    due=timeutil.format_toman_fa(after),
                     date=timeutil.day_label_fa(last["recorded_at"]) if last else "—",
                 ),
                 reply_markup=self.tg.keyboard(
@@ -58,5 +51,5 @@ class PaymentsMixin:
                 ),
             )
         except Exception:
-            log.exception("event=pay-confirm-error peer=%s", peer_name)
+            log.exception("event=pay-confirm-error account=%s", account)
             self.tg.send_message(chat_id, i18n.t("error"))

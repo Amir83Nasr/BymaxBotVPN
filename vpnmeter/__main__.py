@@ -54,7 +54,12 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["METER_ENABLED"] = "0"
 
     cfg = Config.from_env()
-    log = setup_logging(cfg.log_level, os.path.join(cfg.data_dir, "errors.log"))
+    # Dev mode reconfigures logging with DEV_DIR as its data dir; writing to
+    # the production path here would fail on a developer machine.
+    error_path = (
+        "" if args.command == "dev" else os.path.join(cfg.data_dir, "errors.log")
+    )
+    log = setup_logging(cfg.log_level, error_path)
     log.info(
         "event=boot platforms=%s meter=%s",
         cfg.platform,

@@ -112,7 +112,6 @@ STR = {
     "config_btn_report": "🧾 گزارش مصرف",
     "config_history_title": "📈 تاریخچه مصرف کانفیگ «{name}»",
     "config_report_title": "🧾 گزارش مصرف کانفیگ «{name}»",
-    "config_selected": "✅ کانفیگ «{name}» انتخاب شد.",
     "config_request_btn": "➕ درخواست کانفیگ",
     "config_request_sent": (
         "📥 درخواست شما ارسال شد\n\n"

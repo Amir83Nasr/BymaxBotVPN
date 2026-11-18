@@ -256,6 +256,33 @@ class HelpersMixin:
         months = self.db.list_months(peer_name)
         return min((m.period for m in months), default=None)
 
+    def _owner_payment_plan(
+        self, account_id: str, due: int
+    ) -> list[tuple[str, str, int, int]]:
+        """Split an account payment into per-configuration payment rows.
+
+        Payments are stored per peer, so each configuration with an outstanding
+        balance gets a row against its oldest unpaid period. Integer shares keep
+        the recorded total exactly equal to the account's displayed due.
+        """
+        outstanding: list[tuple[str, str, int, int]] = []
+        for peer in self.db.list_peers_for_owner(account_id):
+            debt = self._debt_breakdown(peer.name)
+            period = self._oldest_unpaid_period(peer.name)
+            if debt["due"] > 0 and period:
+                outstanding.append((peer.name, period, debt["due"], debt["gb"]))
+        share_total = sum(item[2] for item in outstanding)
+        if share_total <= 0:
+            return []
+        amounts = [due * item[2] // share_total for item in outstanding]
+        amounts[-1] += due - sum(amounts)
+        return [
+            (peer, period, amount, gb)
+            for (peer, period, _share, gb), amount in zip(
+                outstanding, amounts, strict=True
+            )
+        ]
+
     def _peer_due(self, peer_name: str, period: str) -> int:
         """Compatibility alias: lifetime unpaid amount (includes the given period)."""
         return self._lifetime_due(peer_name)

@@ -241,7 +241,7 @@ class CoreMixin:
         log.info("event=bot-stopped")
 
     def _start_telegram(self) -> bool:
-        """Register the Telegram command list; False if it is unusable."""
+        """Register the Telegram command list; False if permanently unusable."""
         try:
             me = self.tg.me()
             self._bot_username = me.get("username", "")
@@ -253,12 +253,17 @@ class CoreMixin:
             return True
         except TelegramError as e:
             log.warning("event=getme-error platform=telegram err=%s", e)
+            if e.transient:
+                log.warning(
+                    "event=platform-degraded platform=telegram reason=transient-getme"
+                )
+                return True
             if "soroush" not in self._platforms:
                 raise
             return False
 
     def _start_soroush(self) -> bool:
-        """Register the Soroush command list; False if it is unusable."""
+        """Register the Soroush command list; False if permanently unusable."""
         assert self.soroush is not None
         try:
             sme = self.soroush.me()
@@ -274,9 +279,36 @@ class CoreMixin:
             return True
         except TelegramError as e:
             log.warning("event=getme-error platform=soroush err=%s", e)
+            if e.transient:
+                log.warning(
+                    "event=platform-degraded platform=soroush reason=transient-getme"
+                )
+                return True
             if "telegram" not in self._platforms:
                 raise
             return False
+
+    def _ensure_username(self, platform: str) -> None:
+        """Retry getMe after boot if the API was down when startup probed it."""
+        if platform == "soroush":
+            if self._soroush_username or self.soroush is None:
+                return
+            transport = self.soroush
+        else:
+            if self._bot_username or self.tg is None:
+                return
+            transport = self.tg
+        try:
+            me = transport.me()
+        except TelegramError as e:
+            log.debug("event=getme-retry platform=%s err=%s", platform, e)
+            return
+        username = me.get("username", "")
+        if platform == "soroush":
+            self._soroush_username = username
+        else:
+            self._bot_username = username
+        log.info("event=bot-online platform=%s user=@%s", platform, username)
 
     def _poll_loop(self, platform: str) -> None:
         sender = self.soroush if platform == "soroush" else self.tg
@@ -289,6 +321,7 @@ class CoreMixin:
         )
         while not self._stop.is_set():
             updates = sender.get_updates(offset)
+            self._ensure_username(platform)
             for u in updates:
                 with self._send_lock:
                     self._dispatch_on(platform, u)

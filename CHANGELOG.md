@@ -31,9 +31,15 @@
 
 ### Changed
 
+- **Account view:** the account view now reports account-wide monthly usage,
+  cost and due across all configurations, with no configuration name line;
+  each configuration's own report stays behind its report button. The green
+  selected-configuration marker was removed, and one-tap payment settles the
+  whole account balance, split across configurations.
 - **Account model restored:** one account owns multiple configurations again.
-  Users bind to the account and select a configuration; usage, caps, payments,
-  and history stay per configuration, while account views aggregate them.
+  Users bind to the account and open any of its configurations; usage, caps,
+  payments, and history stay per configuration, while account views aggregate
+  them.
   Schema v3 migrates one-to-one databases back to account grouping.
 
 - **Local run targets:** the combined `make dev` / `make production` targets
@@ -59,6 +65,14 @@
 
 ### Fixed
 
+- **Temporary bot API outages:** a `502 Bad Gateway` from `getMe` no longer
+  kills a single-platform process at startup. Transient (5xx/network) errors
+  keep the poll loop alive with exponential backoff, and the bot username is
+  refreshed once the API answers. Permanent errors (e.g. an invalid token)
+  still fail fast.
+- **Dev logging:** `make dev-*` no longer tries to create
+  `/var/lib/vpn-metering/errors.log` before dev mode switches logging to
+  `DEV_DIR` (no more `event=log-file-error` warning on a developer machine).
 - **Release workflow:** `.github/workflows/release.yml` read notes from
   `docs/CHANGELOG.md`, a path that disappeared when the changelog moved to the
   repo root, so every `v*` tag release failed. Notes now come from

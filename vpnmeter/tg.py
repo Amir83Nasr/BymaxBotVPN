@@ -25,7 +25,18 @@ SOROUSH_API_BASE = "https://api.splus.ir"
 
 
 class TelegramError(RuntimeError):
-    pass
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        transient: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        # 5xx and network failures are outages, not bad configuration: the
+        # poll loop should survive them and retry instead of exiting.
+        self.transient = transient or (status_code is not None and status_code >= 500)
 
 
 class Telegram:
@@ -49,6 +60,7 @@ class Telegram:
         self._connect_timeout = connect_timeout
         self._session = requests.Session()
         self._last_error = 0.0
+        self._error_streak = 0
 
     # ── LOW-LEVEL ─────────────────────────────────────────────
     def _call(
@@ -64,7 +76,7 @@ class Telegram:
         try:
             r = self._session.post(url, json=payload, timeout=t, proxies=self._proxies)
         except requests.RequestException as exc:
-            raise TelegramError(f"network error: {exc}") from exc
+            raise TelegramError(f"network error: {exc}", transient=True) from exc
         if r.status_code == 429:
             # rate-limited
             retry = 1.0
@@ -72,14 +84,21 @@ class Telegram:
                 retry = float(r.json().get("parameters", {}).get("retry_after", 1))
             except ValueError:
                 pass
-            raise TelegramError(f"rate limited (retry_after={retry})")
+            raise TelegramError(f"rate limited (retry_after={retry})", status_code=429)
+        # Gateways may return 5xx with HTML instead of the API's JSON envelope.
+        if r.status_code >= 500:
+            raise TelegramError(
+                f"api error: HTTP {r.status_code}", status_code=r.status_code
+            )
         try:
             data = r.json()
         except ValueError as exc:
-            raise TelegramError(f"bad json: {exc}") from exc
+            raise TelegramError(f"bad json: {exc}", transient=True) from exc
         if not data.get("ok"):
+            code = data.get("error_code")
             raise TelegramError(
-                f"api error: {data.get('description')} ({data.get('error_code')})"
+                f"api error: {data.get('description')} ({code})",
+                status_code=code if isinstance(code, int) else None,
             )
         return data["result"]
 
@@ -95,7 +114,7 @@ class Telegram:
         """Long-poll. `timeout` is the *server-side* long-poll seconds;
         the requests timeout is server timeout + connect grace."""
         try:
-            return self._call(
+            updates = self._call(
                 "getUpdates",
                 {
                     "offset": offset,
@@ -105,10 +124,15 @@ class Telegram:
                 timeout=self._poll_timeout + self._connect_timeout + 5,
             )
         except TelegramError as e:
-            # backoff
+            # Without a delay a failing API would be hammered in a tight loop.
             self._last_error = time.time()
-            log.warning("event=poll-error err=%s", e)
+            self._error_streak += 1
+            delay = min(2 ** (self._error_streak - 1), 10)
+            log.warning("event=poll-error err=%s retry_in=%ss", e, delay)
+            time.sleep(delay)
             return []
+        self._error_streak = 0
+        return updates
 
     def answer_callback(self, callback_query_id: str, text: str = "") -> None:
         try:

@@ -29,10 +29,10 @@ Persian-language UI using `getUpdates` long-polling.
   view usage history; per account: issue/revoke invite link.
 - **Self-service join**: an unbound user taps one button; the bot derives a peer
   name from their id and an admin approves or rejects it.
-- **User panel**: two main actions — **کانفیگ‌ها** (list/switch configurations,
+- **User panel**: two main actions — **کانفیگ‌ها** (open a configuration,
   download a file or QR, and view that configuration's history and report) and
-  **حساب من** (account totals and payment confirmation). Support handle is shown
-  in the account home.
+  **حساب من** (account-wide totals across every configuration, plus one-tap
+  payment confirmation). Support handle is shown in the account home.
 - **Ephemeral access links**: admin generates a single-use `https://t.me/<bot>?start=<token>`;
   the user opens it once to bind their Telegram account to the owning account.
 - **Bounded DB**: usage audit points older than 7 days are pruned weekly.

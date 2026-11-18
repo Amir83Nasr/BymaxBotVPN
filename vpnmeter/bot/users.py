@@ -129,17 +129,14 @@ class UserMixin:
         return self.db.list_peers_for_owner(user.account_id) if user else []
 
     def _selected_config(self, user):
-        """Selected configuration of the account, falling back to the first."""
+        """Configuration in scope for legacy entry points (first one by default)."""
         if not user:
             return None
         peer = self.db.get_peer(user.selected_peer)
         if peer is not None and peer.owner_id == user.account_id:
             return peer
         configs = self._user_configs(user)
-        if not configs:
-            return None
-        self.db.set_selected_peer(user.telegram_id, configs[0].name)
-        return configs[0]
+        return configs[0] if configs else None
 
     def _show_configs(self, chat_id: int, user) -> None:
         if not user:
@@ -153,7 +150,6 @@ class UserMixin:
                 chat_id, i18n.t("configs_empty"), reply_markup=self._configs_kb()
             )
             return
-        selected = self._selected_config(user)
         lines = [
             i18n.t("configs_title", account=user.account_id),
             "",
@@ -162,15 +158,14 @@ class UserMixin:
         self.tg.send_message(
             chat_id,
             i18n.with_header("\n".join(lines)),
-            reply_markup=self._configs_kb(user, configs, selected),
+            reply_markup=self._configs_kb(user, configs),
         )
 
-    def _configs_kb(self, user=None, configs=None, selected=None):
+    def _configs_kb(self, user=None, configs=None):
         rows = []
         for peer in configs or []:
-            label = f"{'✅ ' if selected and peer.name == selected.name else ''}{peer.display_name}"
             rows.append(
-                [self.tg.btn(label, _CB_CONFIG_SELECT + peer.name[:50])]
+                [self.tg.btn(peer.display_name, _CB_CONFIG_SELECT + peer.name[:50])]
             )
         if user is not None:
             rows.append(
@@ -184,7 +179,7 @@ class UserMixin:
         return self.tg.keyboard(rows)
 
     def _show_config(self, chat_id: int, user, peer_name: str) -> None:
-        """Select a configuration and show its own actions and statistics."""
+        """Show one configuration's actions and statistics."""
         if not user:
             self.tg.send_message(
                 chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
@@ -197,8 +192,6 @@ class UserMixin:
                 i18n.t("not_authorized", admin=self._admin_contact_label(chat_id)),
             )
             return
-        if user.selected_peer != peer.name:
-            self.db.set_selected_peer(user.telegram_id, peer.name)
         rx, tx, cap_gb = self.db.get_peer_month_total(
             peer.name, timeutil.current_period()
         )
@@ -248,7 +241,7 @@ class UserMixin:
         """The /config command opens the account's Configurations section."""
         self._show_configs(chat_id, user)
 
-    # ── BILLING (one configuration at a time) ────────────────
+    # ── BILLING (ACCOUNT TOTALS) ──────────────────────────────
     def _billing_lines(self, peer_name: str, *, title: str) -> list[str]:
         return [
             title,
@@ -257,19 +250,14 @@ class UserMixin:
             *self._account_report(peer_name, include_due=False),
         ]
 
-    def _show_billing(self, chat_id: int, user, peer_name: str | None = None) -> None:
+    def _show_billing(self, chat_id: int, user) -> None:
+        """Account-wide report: totals over every configuration of the account."""
         if not user:
             self.tg.send_message(
                 chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
             )
             return
-        peer = self.db.get_peer(peer_name) if peer_name else self._selected_config(user)
-        if peer is None or peer.owner_id != user.account_id:
-            self.tg.send_message(chat_id, i18n.t("config_missing"))
-            return
-        if user.selected_peer != peer.name:
-            self.db.set_selected_peer(user.telegram_id, peer.name)
-        debt = self._debt_breakdown(peer.name)
+        debt = self._owner_debt_breakdown(user.account_id)
         if debt["due"] > 0:
             due_line = i18n.t(
                 "billing_current_due", amount=timeutil.format_toman_fa(debt["due"])
@@ -278,11 +266,14 @@ class UserMixin:
             due_line = i18n.t("billing_settled")
         lines = [
             i18n.t("billing_account_name", name=user.account_id),
-            f"⚙️ {peer.display_name}",
+            i18n.t(
+                "configs_count",
+                n=timeutil.to_fa_digits(str(len(self._user_configs(user)))),
+            ),
             due_line,
             "",
             i18n.t("billing_title"),
-            *self._account_report(peer.name, include_due=False),
+            *self._owner_report(user.account_id, include_due=False),
         ]
         rows = []
         if debt["due"] > 0:
