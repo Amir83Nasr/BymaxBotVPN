@@ -10,7 +10,6 @@ from .callbacks import (
     _CB_BACK,
     _CB_BILLING,
     _CB_CONFIG_HISTORY,
-    _CB_CONFIG_REPORT,
     _CB_CONFIG_REQUEST,
     _CB_CONFIG_SELECT,
     _CB_CONFIGS,
@@ -152,8 +151,9 @@ class UserMixin:
             return
         lines = [
             i18n.t("configs_title", account=user.account_id),
-            "",
             i18n.t("configs_count", n=timeutil.to_fa_digits(str(len(configs)))),
+            "",
+            i18n.t("configs_prompt"),
         ]
         self.tg.send_message(
             chat_id,
@@ -179,7 +179,7 @@ class UserMixin:
         return self.tg.keyboard(rows)
 
     def _show_config(self, chat_id: int, user, peer_name: str) -> None:
-        """Show one configuration's actions and statistics."""
+        """Show one configuration's actions and usage report."""
         if not user:
             self.tg.send_message(
                 chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
@@ -192,25 +192,24 @@ class UserMixin:
                 i18n.t("not_authorized", admin=self._admin_contact_label(chat_id)),
             )
             return
-        rx, tx, cap_gb = self.db.get_peer_month_total(
-            peer.name, timeutil.current_period()
-        )
-        used = timeutil.to_fa_digits(timeutil.format_gb_fa(rx + tx))
-        if cap_gb > 0:
-            usage = i18n.t(
-                "config_usage_cap",
-                used=used,
-                cap=timeutil.to_fa_digits(str(cap_gb)),
+        debt = self._debt_breakdown(peer.name)
+        if debt["due"] > 0:
+            due_line = i18n.t(
+                "billing_current_due", amount=timeutil.format_toman_fa(debt["due"])
             )
         else:
-            usage = i18n.t("config_usage", used=used)
+            due_line = i18n.t("billing_settled")
         lines = [
-            i18n.t("config_title", name=peer.display_name, account=user.account_id),
+            i18n.t(
+                "config_view_title", name=peer.display_name, account=user.account_id
+            ),
             i18n.t("home_status_blocked")
             if peer.disabled
             else i18n.t("home_status_active"),
+            due_line,
             "",
-            usage,
+            i18n.t("billing_title"),
+            *self._account_report(peer.name, include_due=False),
         ]
         rows = [
             [
@@ -224,10 +223,7 @@ class UserMixin:
             [
                 self.tg.btn(
                     i18n.t("config_btn_history"), _CB_CONFIG_HISTORY + peer.name[:50]
-                ),
-                self.tg.btn(
-                    i18n.t("config_btn_report"), _CB_CONFIG_REPORT + peer.name[:50]
-                ),
+                )
             ],
             [self.tg.btn(i18n.t("back"), _CB_CONFIGS)],
         ]
@@ -327,9 +323,4 @@ class UserMixin:
             "",
             *self._usage_history_lines(peer.name),
         ]
-        rows = [[self.tg.btn(i18n.t("back"), _CB_CONFIG_SELECT + peer.name[:50])]]
-        self.tg.send_message(
-            chat_id,
-            i18n.with_header("\n".join(lines)),
-            reply_markup=self.tg.keyboard(rows),
-        )
+        self.tg.send_message(chat_id, i18n.with_header("\n".join(lines)))

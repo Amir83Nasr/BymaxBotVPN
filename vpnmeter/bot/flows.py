@@ -115,6 +115,12 @@ class FlowsMixin:
             self._state.pop(chat_id, None)
             self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
             return
+        request_id = st.get("config_request_id")
+        req = self.db.get_config_request(request_id) if request_id is not None else None
+        if request_id is not None and (req is None or req["status"] != "pending"):
+            self._state.pop(chat_id, None)
+            self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
+            return
         try:
             name = assert_name((text or "").strip())
         except PivpnError:
@@ -169,6 +175,9 @@ class FlowsMixin:
                 ]
             ),
         )
+        if req is not None:
+            self.db.set_config_request_status(request_id, "approved")
+            self._notify(req["telegram_id"], i18n.t("config_request_approved", peer=name))
 
     def _state_join_name(self, chat_id: int, st: dict, text: str) -> None:
         from ..pivpn import assert_name

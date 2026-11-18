@@ -7,6 +7,8 @@ Schema (versioned in the `schema_version` pragma):
   - months:       billing period aggregates per configuration (metered truth)
   - payments:     admin/self-confirm payments per configuration per month
   - ephemeral_links: signed tokens mapping -> (config, expiry)
+  - join_requests:  pending/approved/rejected account join requests
+  - config_requests: pending/approved/rejected extra-configuration requests
 """
 
 from __future__ import annotations
@@ -93,6 +95,15 @@ CREATE TABLE IF NOT EXISTS join_requests (
     telegram_id     INTEGER PRIMARY KEY,
     display_name    TEXT,
     want_name       TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending',
+    requested_at    INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS config_requests (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    telegram_id     INTEGER NOT NULL,
+    account_id      TEXT NOT NULL,
+    display_name    TEXT,
     status          TEXT NOT NULL DEFAULT 'pending',
     requested_at    INTEGER NOT NULL
 );
@@ -608,6 +619,47 @@ class DB:
             c.execute(
                 "UPDATE join_requests SET status=? WHERE telegram_id=?",
                 (status, telegram_id),
+            )
+
+    def has_pending_config_request(self, telegram_id: int, account_id: str) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                """SELECT 1 FROM config_requests
+                   WHERE telegram_id=? AND account_id=? AND status='pending'""",
+                (telegram_id, account_id),
+            ).fetchone()
+        return row is not None
+
+    def add_config_request(
+        self, telegram_id: int, account_id: str, display_name: str | None
+    ) -> int:
+        with self._tx() as c:
+            cur = c.execute(
+                """INSERT INTO config_requests(telegram_id, account_id, display_name, status, requested_at)
+                   VALUES(?,?,?,'pending',?)""",
+                (telegram_id, account_id, display_name, int(time.time())),
+            )
+            return int(cur.lastrowid)
+
+    def get_config_request(self, request_id: int) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM config_requests WHERE id=?", (request_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_pending_config_requests(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT * FROM config_requests WHERE status='pending'
+                   ORDER BY requested_at, id"""
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def set_config_request_status(self, request_id: int, status: str) -> None:
+        with self._tx() as c:
+            c.execute(
+                "UPDATE config_requests SET status=? WHERE id=?", (status, request_id)
             )
 
     # ── USAGE ─────────────────────────────────────────────────

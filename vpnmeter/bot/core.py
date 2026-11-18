@@ -21,6 +21,8 @@ from .callbacks import (
     _CB_ADMIN_BLOCK_OWNER,
     _CB_ADMIN_CAP_OWNER,
     _CB_ADMIN_CONFIG,
+    _CB_ADMIN_CONFIG_REQ_NO,
+    _CB_ADMIN_CONFIG_REQ_OK,
     _CB_ADMIN_JOIN_NO,
     _CB_ADMIN_JOIN_OK,
     _CB_ADMIN_JOINS,
@@ -634,26 +636,21 @@ class CoreMixin:
                 i18n.t("not_authorized", admin=self._admin_contact_label(chat_id)),
             )
             return
-        kb = self.tg.keyboard(
-            [
-                [
-                    self.tg.btn(
-                        i18n.t("admin_add_config_btn"),
-                        self._admin_cb(_CB_ADMIN_ADD_CONFIG, user.account_id),
-                    )
-                ]
-            ]
+        uid = user.telegram_id
+        if self.db.has_pending_config_request(uid, user.account_id):
+            self.tg.send_message(chat_id, i18n.t("config_request_pending"))
+            return
+        try:
+            request_id = self.db.add_config_request(
+                uid, user.account_id, user.display_name
+            )
+        except Exception:
+            log.exception("event=config-request-save-error user=%s", uid)
+            self.tg.send_message(chat_id, i18n.t("join_busy"))
+            return
+        self._notify_admins_config_request(
+            uid, user.account_id, user.display_name, request_id
         )
-        text = i18n.t(
-            "config_request_admin",
-            account=user.account_id,
-            user=user.display_name or str(user.telegram_id),
-        )
-        for admin_id in self._admin_ids_for(chat_id):
-            try:
-                self._notify(admin_id, text, kb)
-            except TelegramError as e:
-                log.warning("event=config-request-error admin=%s err=%s", admin_id, e)
         self.tg.send_message(chat_id, i18n.t("config_request_sent"))
 
     def _handle_callback(self, cq: dict[str, Any]) -> None:
@@ -804,6 +801,22 @@ class CoreMixin:
         if data.startswith(_CB_ADMIN_JOIN_NO) and is_admin:
             try:
                 self._admin_join_reject(chat_id, int(data[len(_CB_ADMIN_JOIN_NO):]))
+            except ValueError:
+                pass
+            return
+        if data.startswith(_CB_ADMIN_CONFIG_REQ_OK) and is_admin:
+            try:
+                self._admin_config_req_begin(
+                    chat_id, int(data[len(_CB_ADMIN_CONFIG_REQ_OK) :])
+                )
+            except ValueError:
+                pass
+            return
+        if data.startswith(_CB_ADMIN_CONFIG_REQ_NO) and is_admin:
+            try:
+                self._admin_config_req_reject(
+                    chat_id, int(data[len(_CB_ADMIN_CONFIG_REQ_NO) :])
+                )
             except ValueError:
                 pass
             return

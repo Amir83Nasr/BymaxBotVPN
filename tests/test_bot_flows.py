@@ -39,6 +39,8 @@ class _TG:
     def __init__(self) -> None:
         self.messages: list[tuple[int, str]] = []
         self.documents: list[tuple[int, str]] = []
+        self.document_captions: list[str] = []
+        self.document_markups: list[dict | None] = []
         self.photos: list[tuple[int, str]] = []
         self.last_markup: dict | None = None
         self.markups: list[dict | None] = []
@@ -51,6 +53,8 @@ class _TG:
 
     def send_document(self, chat_id, data, filename, **kw):
         self.documents.append((chat_id, filename))
+        self.document_captions.append(kw.get("caption", ""))
+        self.document_markups.append(kw.get("reply_markup"))
         return {}
 
     def send_photo(self, chat_id, data, **k):
@@ -112,6 +116,12 @@ def test_configurations_list_and_config_actions_are_scoped_to_account():
         "amir.nasr",
         "amir.nasr-laptop",
     ]  # no "selected configuration" marker
+    text = bot.tg.messages[-1][1]
+    assert (
+        text.index("👤 حساب: amir.nasr")
+        < text.index("🔢 تعداد کانفیگ‌ها: ۲")
+        < text.index("⚙️ کانفیگ مورد نظر را انتخاب کنید:")
+    )
     bot._handle_callback(
         {
             "id": "cb1",
@@ -131,7 +141,6 @@ def test_configurations_list_and_config_actions_are_scoped_to_account():
         "cnx<amir.nasr-laptop",
         "cnq<amir.nasr-laptop",
         "cfh<amir.nasr-laptop",
-        "cfr<amir.nasr-laptop",
         "cfgs",
     ]
     # another account's configuration is never selectable
@@ -152,13 +161,245 @@ def test_user_can_request_another_configuration():
     )
     assert len(notices) == 1
     assert notices[0][0] == 1
-    assert "درخواست کانفیگ" in notices[0][1]
+    assert notices[0][1] == (
+        "👤 درخواست کانفیگ جدید\n\n"
+        "👤 حساب: amir.nasr\n"
+        "🆔 کاربر: امیرحسین\n\n"
+        "برای تایید یا رد، از دکمه‌های زیر استفاده کنید."
+    )
     assert [
         b["callback_data"]
         for row in notices[0][2]["inline_keyboard"]
         for b in row
-    ] == ["acf<amir.nasr"]
+    ] == ["a_cok<1", "a_cno<1"]
     assert "ارسال شد" in bot.tg.messages[-1][1]
+    pending = bot.db.list_pending_config_requests()
+    assert len(pending) == 1
+    assert pending[0]["telegram_id"] == 100
+    assert pending[0]["account_id"] == "amir.nasr"
+
+
+def test_config_request_notice_does_not_repeat_equal_account_and_user():
+    bot = _bot()
+    bot.db.bind_user(100, "amir.nasr", "amir.nasr", False)
+    notices: list[tuple[int, str, object]] = []
+    bot._notify = lambda uid, text, markup=None: notices.append((uid, text, markup)) or True
+    bot._handle_callback(
+        {
+            "id": "cb1",
+            "data": "cqr",
+            "from": {"id": 100},
+            "message": {"chat": {"id": 100}},
+        }
+    )
+    assert len(notices) == 1
+    assert notices[0][1] == (
+        "👤 درخواست کانفیگ جدید\n\n"
+        "👤 حساب: amir.nasr\n\n"
+        "برای تایید یا رد، از دکمه‌های زیر استفاده کنید."
+    )
+    assert "🆔" not in notices[0][1]
+
+
+def test_repeated_config_request_does_not_pile_up():
+    bot = _bot()
+    for _ in range(2):
+        bot._handle_callback(
+            {
+                "id": "cb1",
+                "data": "cqr",
+                "from": {"id": 100},
+                "message": {"chat": {"id": 100}},
+            }
+        )
+    assert len(bot.db.list_pending_config_requests()) == 1
+    assert "در انتظار بررسی" in bot.tg.messages[-1][1]
+
+
+def test_admin_requests_list_includes_config_requests():
+    bot = _bot()
+    bot.db.add_config_request(100, "amir.nasr", "امیرحسین")
+    bot._handle_callback(
+        {
+            "id": "cb1",
+            "data": "a_joins",
+            "from": {"id": 1},
+            "message": {"chat": {"id": 1}},
+        }
+    )
+    from vpnmeter import i18n
+
+    assert (1, i18n.t("join_admin_title", n="1")) in bot.tg.messages
+    row = bot.tg.messages[-1][1]
+    assert row == "⚙️ درخواست کانفیگ\n\n👤 حساب: amir.nasr"
+    codes = [
+        b["callback_data"]
+        for r in bot.tg.last_markup["inline_keyboard"]
+        for b in r
+    ]
+    assert codes == ["a_cok<1", "a_cno<1"]
+
+
+def test_request_queue_mixes_both_types_with_unique_buttons():
+    bot = _bot()
+    for uid in (800, 801):
+        bot.db.upsert_join_request(uid, f"user{uid}", f"t{uid}")
+    for uid in (100, 101, 102):
+        bot.db.add_config_request(uid, "amir.nasr", f"user{uid}")
+    bot._handle_callback(
+        {
+            "id": "cb1",
+            "data": "a_joins",
+            "from": {"id": 1},
+            "message": {"chat": {"id": 1}},
+        }
+    )
+    assert len(bot.tg.messages) == 6  # header + five requests
+    codes = [
+        b["callback_data"]
+        for kb in bot.tg.markups[1:]
+        for row in kb["inline_keyboard"]
+        for b in row
+    ]
+    actions = [code for code in codes if code != "a_joins"]
+    assert len(actions) == len(set(actions))  # back button is shared by design
+    assert "a_jok<800" in codes
+    assert "a_cok<1" in codes and "a_cok<3" in codes
+    config_keyboards = [
+        kb
+        for kb in bot.tg.markups[1:]
+        if any(b["callback_data"].startswith("a_cok<") for row in kb["inline_keyboard"] for b in row)
+    ]
+    assert len(config_keyboards) == 3
+    assert all(len(kb["inline_keyboard"]) == 1 for kb in config_keyboards)
+    assert all(
+        kb["inline_keyboard"][0][0]["callback_data"] == "a_joins"
+        for kb in bot.tg.markups[1:]
+        if kb not in config_keyboards
+    )
+
+    # approving one of several requests only affects that request
+    bot._handle_callback(
+        {
+            "id": "cb2",
+            "data": "a_cok<2",
+            "from": {"id": 1},
+            "message": {"chat": {"id": 1}},
+        }
+    )
+    assert bot._state[1]["config_request_id"] == 2
+    assert bot.db.get_config_request(2)["status"] == "pending"
+
+
+def test_large_request_queue_is_bounded_without_starving_new_types():
+    bot = _bot()
+    for uid in range(800, 812):
+        bot.db.upsert_join_request(uid, f"user{uid}", f"t{uid}")
+    bot.db.add_config_request(100, "amir.nasr", "cfg-user")
+    bot._handle_callback(
+        {
+            "id": "cb1",
+            "data": "a_joins",
+            "from": {"id": 1},
+            "message": {"chat": {"id": 1}},
+        }
+    )
+    from vpnmeter import i18n
+
+    assert (1, i18n.t("join_admin_title", n="13")) in bot.tg.messages
+    assert len(bot.tg.messages) == 11  # header + 10 rows
+    codes = [
+        b["callback_data"]
+        for kb in bot.tg.markups[1:]
+        for row in kb["inline_keyboard"]
+        for b in row
+    ]
+    actions = [code for code in codes if code != "a_joins"]
+    assert len(actions) == len(set(actions))
+    assert "a_cok<1" in codes  # newest config request still reachable
+
+
+def test_admin_can_approve_config_request_from_requests():
+    from vpnmeter.bot.callbacks import State
+
+    bot = _bot()
+    rid = bot.db.add_config_request(100, "amir.nasr", "امیرحسین")
+    bot._handle_callback(
+        {
+            "id": "cb1",
+            "data": f"a_cok<{rid}",
+            "from": {"id": 1},
+            "message": {"chat": {"id": 1}},
+        }
+    )
+    assert bot._state[1]["state"] == State.ADMIN_ADD_CONFIG_NAME
+    assert bot._state[1]["config_request_id"] == rid
+
+    notices: list[tuple[int, str, object]] = []
+    bot._notify = lambda uid, text, markup=None: notices.append((uid, text, markup)) or True
+    bot._handle_state(1, {"from": {"id": 1}}, "amir.nasr-tablet")
+    assert bot.db.get_peer("amir.nasr-tablet") is not None
+    assert bot.db.get_config_request(rid)["status"] == "approved"
+    assert len(notices) == 1
+    assert notices[0][0] == 100
+    assert "amir.nasr-tablet" in notices[0][1]
+
+
+def test_admin_can_reject_config_request_from_requests():
+    bot = _bot()
+    rid = bot.db.add_config_request(100, "amir.nasr", "امیرحسین")
+    notices: list[tuple[int, str, object]] = []
+    bot._notify = lambda uid, text, markup=None: notices.append((uid, text, markup)) or True
+    bot._handle_callback(
+        {
+            "id": "cb1",
+            "data": f"a_cno<{rid}",
+            "from": {"id": 1},
+            "message": {"chat": {"id": 1}},
+        }
+    )
+    assert bot.db.get_config_request(rid)["status"] == "rejected"
+    assert len(notices) == 1
+    assert notices[0][0] == 100
+    assert "رد شد" in notices[0][1]
+
+
+def test_config_view_shows_its_own_report_without_a_report_button():
+    bot = _bot()
+    prev = timeutil.previous_period(timeutil.current_period())
+    bot.db.add_month_delta("amir.nasr", prev, 3 * 1024**3, 0)
+    bot.db.add_month_delta("amir.nasr-laptop", prev, 1024**3, 0)
+    bot.db.add_month_delta(
+        "amir.nasr-laptop", timeutil.current_period(), 1024**3, 0
+    )
+    bot._show_config(100, bot.db.get_user(100), "amir.nasr-laptop")
+    text = bot.tg.messages[-1][1]
+    assert text == (
+        "🤖 بایمکس | Bymax\n"
+        "\n"
+        "👤 حساب: amir.nasr\n"
+        "⚙️ کانفیگ: amir.nasr-laptop\n"
+        "🟢 وضعیت سرویس: فعال\n"
+        "💳 بدهی فعلی: ۲۰٬۰۰۰ تومان\n"
+        "\n"
+        "📊 مصرف و حساب\n"
+        f"📅 ماه: {timeutil.period_label_fa(timeutil.current_period())}\n"
+        "📈 مصرف ماه: ۱.۰ گیگابایت\n"
+        "💰 هزینه ماه: ۱۰٬۰۰۰ تومان\n"
+        "\n"
+        "ℹ️ نرخ فعلی: هر گیگابایت ۱۰٬۰۰۰ تومان"
+    )
+    codes = [
+        b["callback_data"]
+        for row in bot.tg.last_markup["inline_keyboard"]
+        for b in row
+    ]
+    assert codes == [
+        "cnx<amir.nasr-laptop",
+        "cnq<amir.nasr-laptop",
+        "cfh<amir.nasr-laptop",
+        "cfgs",
+    ]
 
 
 def test_config_history_and_report_are_scoped_to_one_configuration():
@@ -171,6 +412,7 @@ def test_config_history_and_report_are_scoped_to_one_configuration():
     assert "تاریخچه مصرف کانفیگ" in text
     assert "amir.nasr" in text
     assert "amir.nasr-laptop" not in text
+    assert bot.tg.last_markup is None  # no back button under the history output
     bot._show_config_report(100, bot.db.get_user(100), "amir.nasr-laptop")
     text = bot.tg.messages[-1][1]
     assert "گزارش مصرف کانفیگ" in text
@@ -182,8 +424,32 @@ def test_each_configuration_delivers_its_own_file_and_qr():
     user = bot.db.get_user(100)
     bot._send_profile_config(100, user, "amir.nasr-laptop")
     assert bot.tg.documents[-1] == (100, "amir.nasr-laptop.conf")
+    caption = bot.tg.document_captions[-1]
+    assert caption == (
+        "🤖 بایمکس | Bymax\n"
+        "\n"
+        "👤 حساب: amir.nasr\n"
+        "⚙️ کانفیگ: amir.nasr-laptop\n"
+        "\n"
+        "🔐 فایل اتصال WireGuard\n"
+        "محرمانه نگه دارید و در برنامه WireGuard وارد کنید."
+    )
+    codes = [
+        b["callback_data"]
+        for row in bot.tg.document_markups[-1]["inline_keyboard"]
+        for b in row
+    ]
+    assert codes == ["cnq<amir.nasr-laptop"]  # no back button under the file
     bot._send_profile_qr(100, user, "amir.nasr-laptop")
-    assert "amir.nasr-laptop" in bot.tg.photos[-1][1]
+    qr_caption = bot.tg.photos[-1][1]
+    assert qr_caption == (
+        "🤖 بایمکس | Bymax\n"
+        "\n"
+        "👤 حساب: amir.nasr\n"
+        "⚙️ کانفیگ: amir.nasr-laptop\n"
+        "\n"
+        "🔳 کد QR اتصال WireGuard"
+    )
 
 
 def test_cross_account_config_is_blocked():
@@ -265,6 +531,8 @@ def test_all_usage_reports_show_tenths_without_rounding_up():
     assert "۳.۵ گیگابایت" in home
 
     bot._show_config(100, user, "amir.nasr")
+    config = bot.tg.messages[-1][1]
+    assert "📈 مصرف ماه: ۳.۵ گیگابایت" in config
 
     bot._show_billing(100, user)
     assert "📈 مصرف ماه: ۳.۵ گیگابایت" in bot.tg.messages[-1][1]

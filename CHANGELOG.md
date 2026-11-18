@@ -27,7 +27,10 @@
   place; selecting one scopes file/QR delivery, usage history, statistics, and
   the individual report to that configuration. Users can request another
   configuration from that section; admins add it from the account detail view
-  or directly from the request notification.
+  or directly from the request notification. Pending configuration requests
+  also appear in the admin's **درخواست‌ها** queue beside join requests, with
+  approve/reject actions; the requester is notified when their config is
+  created or the request is declined.
 
 ### Changed
 
@@ -36,10 +39,15 @@
   history views. Billing still uses whole billed GiB, so prices and dues are
   unchanged.
 - **Account view:** the account view now reports account-wide monthly usage,
-  cost and due across all configurations, with no configuration name line;
-  each configuration's own report stays behind its report button. The green
-  selected-configuration marker was removed, and one-tap payment settles the
-  whole account balance, split across configurations.
+  cost and due across all configurations, with no configuration name line.
+  The green selected-configuration marker was removed, and one-tap payment
+  settles the whole account balance, split across configurations.
+- **Configuration view:** opening a configuration shows its own usage report
+  inline — account, configuration, status and due above the monthly breakdown,
+  with no separate "this month" line — so the report button is gone. The
+  configuration count sits directly under the account line in the list, history
+  and file outputs no longer add a back button, and file/QR captions include
+  both the account and configuration names followed by a blank line.
 - **Account model restored:** one account owns multiple configurations again.
   Users bind to the account and open any of its configurations; usage, caps,
   payments, and history stay per configuration, while account views aggregate

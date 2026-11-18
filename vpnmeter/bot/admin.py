@@ -13,8 +13,11 @@ from .callbacks import (
     _CB_ADMIN_BLOCK_OWNER,
     _CB_ADMIN_CAP_OWNER,
     _CB_ADMIN_CONFIG,
+    _CB_ADMIN_CONFIG_REQ_NO,
+    _CB_ADMIN_CONFIG_REQ_OK,
     _CB_ADMIN_JOIN_NO,
     _CB_ADMIN_JOIN_OK,
+    _CB_ADMIN_JOINS,
     _CB_ADMIN_LINK_OWNER,
     _CB_ADMIN_LINK_REVOKE,
     _CB_ADMIN_LIST,
@@ -41,10 +44,13 @@ class AdminMixin:
     def _begin_add_user(self, chat_id: int) -> None:
         self._ask_name(chat_id)
 
-    def _begin_add_config(self, chat_id: int, account_id: str) -> None:
+    def _begin_add_config(
+        self, chat_id: int, account_id: str, request_id: int | None = None
+    ) -> None:
         self._state[chat_id] = {
             "state": State.ADMIN_ADD_CONFIG_NAME,
             "account": account_id,
+            "config_request_id": request_id,
         }
         self.tg.send_message(
             chat_id,
@@ -184,6 +190,42 @@ class AdminMixin:
                 self._notify(
                     aid,
                     i18n.t("join_admin_row", name=name, user=display or str(uid)),
+                    kb,
+                )
+            except TelegramError:
+                continue
+
+    def _notify_admins_config_request(
+        self, uid: int, account_id: str, display: str | None, request_id: int
+    ) -> None:
+        from ..tg import TelegramError
+
+        for aid in self._admin_ids_for(uid):
+            try:
+                kb = self.tg.keyboard(
+                    [
+                        [
+                            self.tg.btn(
+                                i18n.t("join_approve_btn"),
+                                _CB_ADMIN_CONFIG_REQ_OK + str(request_id),
+                            ),
+                            self.tg.btn(
+                                i18n.t("join_reject_btn"),
+                                _CB_ADMIN_CONFIG_REQ_NO + str(request_id),
+                            ),
+                        ]
+                    ]
+                )
+                user_label = display or str(uid)
+                template = (
+                    "config_request_admin_same"
+                    if user_label == account_id
+                    else "config_request_admin"
+                )
+                notice = i18n.t(template, account=account_id, user=user_label)
+                self._notify(
+                    aid,
+                    f"{notice}\n\n{i18n.t('config_request_admin_hint')}",
                     kb,
                 )
             except TelegramError:
@@ -401,35 +443,88 @@ class AdminMixin:
         self.tg.send_message(chat_id, i18n.with_header("\n".join(lines)))
 
     def _admin_joins_list(self, chat_id: int) -> None:
-        pending = self.db.list_pending_joins()
-        if not pending:
+        """Show pending join and configuration requests in one chronological queue."""
+        by_type = {
+            "join": self.db.list_pending_joins(),
+            "config": self.db.list_pending_config_requests(),
+        }
+        total = sum(len(requests) for requests in by_type.values())
+        if not total:
             self.tg.send_message(chat_id, i18n.t("join_admin_empty"))
             return
-        self.tg.send_message(
-            chat_id, i18n.t("join_admin_title", n=str(len(pending)))
-        )
-        for req in pending[:10]:
-            uid = req["telegram_id"]
-            rows = [
-                [self.tg.btn(i18n.t("back"), _CB_ADMIN)],
-                [
-                    self.tg.btn(
-                        i18n.t("join_approve_btn"), _CB_ADMIN_JOIN_OK + str(uid)
-                    ),
-                    self.tg.btn(
-                        i18n.t("join_reject_btn"), _CB_ADMIN_JOIN_NO + str(uid)
-                    ),
-                ],
+        # Reserve room for both kinds so a long join queue cannot hide config requests.
+        chosen: list[tuple[int, str, dict]] = [
+            (req["requested_at"], kind, req)
+            for kind, requests in by_type.items()
+            for req in requests[:5]
+        ]
+        if len(chosen) < min(total, 10):
+            leftovers = [
+                (req["requested_at"], kind, req)
+                for kind, requests in by_type.items()
+                for req in requests[5:]
             ]
-            self.tg.send_message(
-                chat_id,
-                i18n.t(
+            leftovers.sort(key=lambda item: item[0])
+            chosen.extend(leftovers[: 10 - len(chosen)])
+        chosen.sort(key=lambda item: item[0])
+        self.tg.send_message(chat_id, i18n.t("join_admin_title", n=str(total)))
+        for _, kind, req in chosen:
+            rows = (
+                [[self.tg.btn(i18n.t("back"), _CB_ADMIN_JOINS)]]
+                if kind == "join"
+                else []
+            )
+            if kind == "join":
+                uid = req["telegram_id"]
+                rows.append(
+                    [
+                        self.tg.btn(
+                            i18n.t("join_approve_btn"), _CB_ADMIN_JOIN_OK + str(uid)
+                        ),
+                        self.tg.btn(
+                            i18n.t("join_reject_btn"), _CB_ADMIN_JOIN_NO + str(uid)
+                        ),
+                    ]
+                )
+                text = i18n.t(
                     "join_admin_row",
                     name=req["want_name"],
                     user=req["display_name"] or str(uid),
-                ),
-                reply_markup=self.tg.keyboard(rows),
-            )
+                )
+            else:
+                rid = req["id"]
+                rows.append(
+                    [
+                        self.tg.btn(
+                            i18n.t("join_approve_btn"),
+                            _CB_ADMIN_CONFIG_REQ_OK + str(rid),
+                        ),
+                        self.tg.btn(
+                            i18n.t("join_reject_btn"),
+                            _CB_ADMIN_CONFIG_REQ_NO + str(rid),
+                        ),
+                    ]
+                )
+                text = i18n.t(
+                    "config_request_admin_row", account=req["account_id"]
+                )
+            self.tg.send_message(chat_id, text, reply_markup=self.tg.keyboard(rows))
+
+    def _admin_config_req_begin(self, chat_id: int, request_id: int) -> None:
+        req = self.db.get_config_request(request_id)
+        if req is None or req["status"] != "pending":
+            self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
+            return
+        self._begin_add_config(chat_id, req["account_id"], request_id=request_id)
+
+    def _admin_config_req_reject(self, chat_id: int, request_id: int) -> None:
+        req = self.db.get_config_request(request_id)
+        if req is None or req["status"] != "pending":
+            self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
+            return
+        self.db.set_config_request_status(request_id, "rejected")
+        self._notify(req["telegram_id"], i18n.t("config_request_rejected"))
+        self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))
 
     def _admin_join_begin(self, chat_id: int, uid: int) -> None:
         req = self.db.get_join_request(uid)

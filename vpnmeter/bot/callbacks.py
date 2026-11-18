@@ -32,6 +32,8 @@ _CB_JOIN_REQ = "join"
 _CB_ADMIN_JOINS = "a_joins"
 _CB_ADMIN_JOIN_OK = "a_jok<"
 _CB_ADMIN_JOIN_NO = "a_jno<"
+_CB_ADMIN_CONFIG_REQ_OK = "a_cok<"
+_CB_ADMIN_CONFIG_REQ_NO = "a_cno<"
 
 
 # Conversation states (per chat) for text-input flows.

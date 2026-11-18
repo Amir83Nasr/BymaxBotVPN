@@ -6,7 +6,7 @@ import io
 
 from .. import i18n
 from ..pivpn import PivpnError
-from .callbacks import _CB_CONFIG_SELECT, _CB_CONNECT_QR_PEER
+from .callbacks import _CB_CONNECT_QR_PEER
 
 
 class ProfilesMixin:
@@ -28,9 +28,6 @@ class ProfilesMixin:
                         i18n.t("config_btn_qr"), _CB_CONNECT_QR_PEER + peer_name[:50]
                     ),
                 ],
-                [
-                    self.tg.btn(i18n.t("back"), _CB_CONFIG_SELECT + peer_name[:50]),
-                ],
             ]
         )
 
@@ -50,7 +47,9 @@ class ProfilesMixin:
             return
         sender = self._sender_for(chat_id)
         assert sender is not None  # chat_id came in on this process's transport
-        caption = i18n.t("config_caption", account=peer.name)
+        caption = i18n.t(
+            "config_caption", account=user.account_id, config=peer.name
+        )
         sender.send_document(
             chat_id,
             cfg_text.encode("utf-8"),
@@ -74,7 +73,7 @@ class ProfilesMixin:
             return
         sender = self._sender_for(chat_id)
         assert sender is not None
-        caption = i18n.t("qr_caption", account=peer.name)
+        caption = i18n.t("qr_caption", account=user.account_id, config=peer.name)
         try:
             import segno
 

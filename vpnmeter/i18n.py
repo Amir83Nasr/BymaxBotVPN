@@ -40,7 +40,7 @@ STR = {
     "join_pending": "⏳ درخواست شما در انتظار بررسی مدیر است.\n\nلطفاً شکیبا باشید.",
     "join_approved": "🎉 درخواست شما تایید شد!\n\n👤 حساب: {peer}",
     "join_rejected": "❌ درخواست شما رد شد.\n\nدر صورت نیاز با پشتیبانی در تماس باشید.",
-    "join_admin_title": "📥 درخواست‌های عضویت ({n})",
+    "join_admin_title": "📥 درخواست‌ها ({n})",
     "join_admin_empty": "📭 درخواست جدیدی وجود ندارد.",
     "join_admin_row": "👤 {name}\n🆔 {user}",
     "join_admin_gone": "ℹ️ این درخواست قبلاً بررسی شده است.",
@@ -100,12 +100,12 @@ STR = {
     "debt_note": "ℹ️ بدهی با مصرف یا پرداخت جدید بلافاصله به‌روز می‌شود.",
     "billing_rate_note": "ℹ️ نرخ فعلی: هر گیگابایت {price} تومان",
     # ── CONFIGURATIONS (هر حساب چند کانفیگ دارد) ───────────────
-    "configs_title": "👤 حساب: {account}\n\n⚙️ کانفیگ مورد نظر را انتخاب کنید:",
+    "configs_title": "👤 حساب: {account}",
+    "configs_prompt": "⚙️ کانفیگ مورد نظر را انتخاب کنید:",
     "configs_empty": "⚠️ هنوز کانفیگی برای این حساب ثبت نشده است.",
     "configs_count": "🔢 تعداد کانفیگ‌ها: {n}",
     "config_title": "⚙️ کانفیگ: {name}\n👤 حساب: {account}",
-    "config_usage": "📊 مصرف این ماه: {used} گیگابایت",
-    "config_usage_cap": "📊 مصرف این ماه: {used} / {cap} گیگابایت",
+    "config_view_title": "👤 حساب: {account}\n⚙️ کانفیگ: {name}",
     "config_btn_file": "📥 فایل کانفیگ",
     "config_btn_qr": "🔳 کد QR",
     "config_btn_history": "📈 تاریخچه مصرف",
@@ -117,21 +117,43 @@ STR = {
         "📥 درخواست شما ارسال شد\n\n"
         "پس از تایید، کانفیگ جدید در همین بخش نمایش داده می‌شود."
     ),
-    "config_request_admin": "👤 درخواست کانفیگ جدید\nحساب: {account}\nکاربر: {user}",
+    "config_request_admin": (
+        "👤 درخواست کانفیگ جدید\n\n"
+        "👤 حساب: {account}\n"
+        "🆔 کاربر: {user}"
+    ),
+    "config_request_admin_same": (
+        "👤 درخواست کانفیگ جدید\n\n"
+        "👤 حساب: {account}"
+    ),
+    "config_request_admin_hint": "برای تایید یا رد، از دکمه‌های زیر استفاده کنید.",
+    "config_request_admin_row": "⚙️ درخواست کانفیگ\n\n👤 حساب: {account}",
+    "config_request_pending": (
+        "⏳ درخواست کانفیگ دیگری در انتظار بررسی است.\n\nلطفاً شکیبا باشید."
+    ),
+    "config_request_approved": (
+        "🎉 درخواست کانفیگ شما تایید شد!\n\n⚙️ کانفیگ جدید: {peer}"
+    ),
+    "config_request_rejected": (
+        "❌ درخواست کانفیگ شما رد شد.\n\nدر صورت نیاز با پشتیبانی تماس بگیرید."
+    ),
     # ── CONFIG (دریافت فایل اتصال) ─────────────────────────────
     "connect_pick": "⚙️ دریافت فایل کانفیگ",
     "config_caption": (
         "🤖 بایمکس | Bymax\n"
         "\n"
         "👤 حساب: {account}\n"
-        "🔐 فایل اتصال WireGuard\n"
+        "⚙️ کانفیگ: {config}\n"
         "\n"
+        "🔐 فایل اتصال WireGuard\n"
         "محرمانه نگه دارید و در برنامه WireGuard وارد کنید."
     ),
     "qr_caption": (
         "🤖 بایمکس | Bymax\n"
         "\n"
         "👤 حساب: {account}\n"
+        "⚙️ کانفیگ: {config}\n"
+        "\n"
         "🔳 کد QR اتصال WireGuard"
     ),
     "config_missing": "⚠️ فایل اتصال یافت نشد.\n\nلطفاً با مدیر تماس بگیرید.",

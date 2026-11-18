@@ -24,13 +24,14 @@ Persian-language UI using `getUpdates` long-polling.
   admins can open the same history from a configuration's detail view.
 - **Pay-before-continue** (optional): users with unpaid lifetime dues can be
   auto-blocked until a payment is recorded.
-- **Admin panel** (Persian): review join requests, list accounts, add account,
+- **Admin panel** (Persian): review join requests and extra-configuration
+  requests in one queue, list accounts, add account,
   add a configuration to an account; per configuration: set cap, block/unblock,
   view usage history; per account: issue/revoke invite link.
 - **Self-service join**: an unbound user taps one button; the bot derives a peer
   name from their id and an admin approves or rejects it.
-- **User panel**: two main actions — **کانفیگ‌ها** (open a configuration,
-  download a file or QR, and view that configuration's history and report) and
+- **User panel**: two main actions — **کانفیگ‌ها** (open a configuration to see
+  its own usage report, download a file or QR, and view its history) and
   **حساب من** (account-wide totals across every configuration, plus one-tap
   payment confirmation). Support handle is shown in the account home.
 - **Ephemeral access links**: admin generates a single-use `https://t.me/<bot>?start=<token>`;
