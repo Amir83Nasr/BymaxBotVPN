@@ -238,7 +238,7 @@ def test_billing_report_shows_month_due_and_rate():
     assert "👤 نام حساب:" in text
     assert "🔢 تعداد کانفیگ‌ها: ۲" in text
     assert "📅 ماه:" in text
-    assert "📈 مصرف ماه: ۲ گیگابایت" in text  # both configurations combined
+    assert "📈 مصرف ماه: ۲.۰ گیگابایت" in text  # both configurations combined
     assert "💰 هزینه ماه: ۲۰٬۰۰۰ تومان" in text
     assert "بدهی فعلی: ۳۰٬۰۰۰ تومان" in text  # lifetime, across both configurations
     assert "نرخ فعلی" in text and "هر گیگابایت" in text
@@ -252,6 +252,34 @@ def test_billing_report_shows_month_due_and_rate():
         < text.index("هزینه ماه")
         < text.index("نرخ فعلی")
     )
+
+
+def test_all_usage_reports_show_tenths_without_rounding_up():
+    bot = _bot()
+    period = timeutil.current_period()
+    bot.db.add_month_delta("amir.nasr", period, int(3.5 * 1024**3), 0)
+    user = bot.db.get_user(100)
+
+    bot._send_home(100, user)
+    home = bot.tg.messages[-1][1]
+    assert "۳.۵ گیگابایت" in home
+
+    bot._show_config(100, user, "amir.nasr")
+
+    bot._show_billing(100, user)
+    assert "📈 مصرف ماه: ۳.۵ گیگابایت" in bot.tg.messages[-1][1]
+
+    bot._show_usage_history(100, user, "amir.nasr")
+    history = bot.tg.messages[-1][1]
+    assert ": ۳.۵ گیگابایت" in history
+    assert "جمع این بازه: ۳.۵ گیگابایت" in history
+
+    bot._admin_config_detail(1, "amir.nasr")
+    assert "📈 مصرف ماه: ۳.۵ گیگابایت" in bot.tg.messages[-1][1]
+
+    # Only the billed GB is rounded up; prices and dues stay integral.
+    assert "💰 هزینه ماه: ۴۰٬۰۰۰ تومان" in bot.tg.messages[-1][1]
+    assert "🧮 محاسبه: ۴ گیگ ×" in home
 
 
 def test_payment_confirmation_shows_new_balance():

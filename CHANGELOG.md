@@ -31,6 +31,10 @@
 
 ### Changed
 
+- **GB usage precision:** all usage reports now show one decimal (e.g. `۳.۵`
+  instead of `۴` for 3.5 GiB) in the home, configuration, account, admin and
+  history views. Billing still uses whole billed GiB, so prices and dues are
+  unchanged.
 - **Account view:** the account view now reports account-wide monthly usage,
   cost and due across all configurations, with no configuration name line;
   each configuration's own report stays behind its report button. The green

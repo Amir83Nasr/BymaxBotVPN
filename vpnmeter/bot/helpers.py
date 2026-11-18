@@ -79,7 +79,8 @@ class HelpersMixin:
             "gb": gb,
             "price": price,
             "gross": gross,
-            "month_gb": month_gb,
+            "month_gb": month_gb,  # billed (ceil) GB — keep money math integral
+            "month_used_bytes": cur_rx + cur_tx,  # exact bytes for display
             "month_gross": month_gross,
             "previous_gross": max(0, gross - month_gross),
             "paid": paid,
@@ -101,7 +102,8 @@ class HelpersMixin:
             "due": max(0, gb * price - paid),
             "gb": gb,
             "price": price,
-            "month_gb": month_gb,
+            "month_gb": month_gb,  # billed (ceil) GB — keep money math integral
+            "month_used_bytes": cur_rx + cur_tx,  # exact bytes for display
             "paid": paid,
             "last": payments[0] if payments else None,
         }
@@ -115,7 +117,8 @@ class HelpersMixin:
                 period=timeutil.period_label_fa(timeutil.current_period()),
             ),
             i18n.t(
-                "billing_month_usage", gb=timeutil.to_fa_digits(str(debt["month_gb"]))
+                "billing_month_usage",
+                gb=timeutil.format_gb_fa(debt["month_used_bytes"]),
             ),
             i18n.t(
                 "billing_month_cost",
@@ -149,7 +152,8 @@ class HelpersMixin:
                 "billing_month", period=timeutil.period_label_fa(timeutil.current_period())
             ),
             i18n.t(
-                "billing_month_usage", gb=timeutil.to_fa_digits(str(debt["month_gb"]))
+                "billing_month_usage",
+                gb=timeutil.format_gb_fa(debt["month_used_bytes"]),
             ),
             i18n.t(
                 "billing_month_cost",

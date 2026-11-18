@@ -300,7 +300,8 @@ class AdminMixin:
             "",
             i18n.t("billing_month", period=timeutil.period_label_fa(period)),
             i18n.t(
-                "billing_month_usage", gb=timeutil.to_fa_digits(str(debt["month_gb"]))
+                "billing_month_usage",
+                gb=timeutil.format_gb_fa(debt["month_used_bytes"]),
             ),
             i18n.t(
                 "billing_month_cost",

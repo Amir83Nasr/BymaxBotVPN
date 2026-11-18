@@ -69,7 +69,7 @@ class UserMixin:
         )
 
         used_gb = (rx + tx) / (1024**3)
-        used_fa = timeutil.to_fa_digits(f"{used_gb:.1f}")
+        used_fa = timeutil.format_gb_fa(rx + tx)
         lines.append("")
         if cap_gb > 0:
             if used_gb >= cap_gb:

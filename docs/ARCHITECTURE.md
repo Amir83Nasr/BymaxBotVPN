@@ -68,7 +68,7 @@ One `ceil()` over lifetime bytes, no per-month rounding. The same rule is applie
 due = ceil(lifetime_rx + lifetime_tx / GiB) * PRICE_PER_GB_TOMAN - total_paid
 ```
 
-`helpers._account_report` (per config) and `_owner_report` (per account) turn those breakdowns into reports: month, monthly usage, monthly cost, current debt and rate. Per-config reports appear behind each configuration's report button; account aggregates appear in home, account view, admin, and monthly notices. Self-confirm (`payments._pay_confirm`) settles the account's whole due, splitting it across configurations by their outstanding share against each one's oldest unpaid period, then `_unblock_if_settled` re-enables the account's auto-blocked configurations when appropriate. `meter.billing_due_toman` is the per-row variant (gross only, payments subtracted at call site).
+`helpers._account_report` (per config) and `_owner_report` (per account) turn those breakdowns into reports: month, monthly usage, monthly cost, current debt and rate. Reported usage is formatted from exact bytes with one decimal (`timeutil.format_gb_fa`), so 3.5 GiB shows as `۳.۵` rather than a rounded-up `۴`; the `ceil` above applies only to billed GB and money. Per-config reports appear behind each configuration's report button; account aggregates appear in home, account view, admin, and monthly notices. Self-confirm (`payments._pay_confirm`) settles the account's whole due, splitting it across configurations by their outstanding share against each one's oldest unpaid period, then `_unblock_if_settled` re-enables the account's auto-blocked configurations when appropriate. `meter.billing_due_toman` is the per-row variant (gross only, payments subtracted at call site).
 
 ## Account model
 

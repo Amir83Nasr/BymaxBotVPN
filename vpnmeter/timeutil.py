@@ -264,7 +264,7 @@ def day_label_fa(ts: int) -> str:
 
 
 def format_gb_fa(n_bytes: int, *, decimals: int = 1) -> str:
-    """Bytes -> Persian GB string with the given decimals, e.g. '۸٫۴'."""
+    """Bytes -> Persian-digit GB string with fixed decimals, e.g. '۸.۴'."""
     gb = int(n_bytes) / (1024**3)
     return to_fa_digits(f"{gb:.{decimals}f}")
 
