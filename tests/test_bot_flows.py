@@ -564,6 +564,26 @@ def test_billing_report_shows_month_due_and_rate():
     )
 
 
+def test_zero_due_shows_plain_zero_without_settled_note():
+    bot = _bot()
+    user = bot.db.get_user(100)
+
+    bot._send_home(100, user)
+    home = bot.tg.messages[-1][1]
+    assert "💳 بدهی کل\n۰ تومان" in home
+    assert "تسویه" not in home
+
+    bot._show_billing(100, user)
+    billing = bot.tg.messages[-1][1]
+    assert "💳 بدهی فعلی: ۰ تومان" in billing
+    assert "تسویه" not in billing
+
+    bot._admin_owner_detail(1, "amir.nasr")
+    detail = bot.tg.messages[-1][1]
+    assert "💳 بدهی فعلی: ۰ تومان" in detail
+    assert "تسویه" not in detail
+
+
 def test_all_usage_reports_show_tenths_without_rounding_up():
     bot = _bot()
     period = timeutil.current_period()
@@ -628,6 +648,16 @@ def test_join_empty_copy_has_no_typo():
     text = i18n.t("join_admin_empty")
     assert "بازی" not in text
     assert "جدید" in text
+
+
+def test_join_approval_shows_account_name_label():
+    bot = _bot()
+    bot.db.upsert_join_request(999, "dev", "dev.test")
+    bot._state_join_cap(1, {"join_uid": 999, "name": "dev.test"}, "50")
+    assert any(
+        "✅ تایید و ساخته شد\n\n👤 نام حساب: dev.test" in text
+        for _chat_id, text in bot.tg.messages
+    )
 
 
 def test_buttons_use_emoji_and_compact_labels():
@@ -893,7 +923,7 @@ def test_admin_link_message_offers_revoke():
     assert "a_ow<amir.nasr" in codes
 
 
-def test_admin_revoke_invalidates_unused_links_and_offers_new_one():
+def test_admin_revoke_invalidates_unused_links_with_a_button_free_notice():
     bot = _bot()
     bot.db.create_ephemeral("old-token", "amir.nasr", 1)
     bot._handle_callback(
@@ -901,23 +931,23 @@ def test_admin_revoke_invalidates_unused_links_and_offers_new_one():
             "id": "cb1",
             "data": "a_lr<amir.nasr",
             "from": {"id": 1},
-            "message": {"chat": {"id": 1}},
+            "message": {"chat": {"id": 1}, "message_id": 77},
         }
     )
     assert bot.db.claim_ephemeral("old-token", 900, "X", False) == (None, "missing")
-    assert "لغو شد" in bot.tg.messages[-1][1]
-    codes = [
-        b["callback_data"]
-        for row in bot.tg.last_markup["inline_keyboard"]
-        for b in row
-    ]
-    assert "a_lp<amir.nasr" in codes
+    notice = bot.tg.edits[-1][2]
+    assert "لغو شد" in notice
+    assert "استفاده نشده" in notice  # two words, no ZWNJ or hamza in between
+    assert "‌نشده" not in notice
+    assert "ٔ" not in notice
+    assert bot.tg.last_markup == {"inline_keyboard": []}
 
 
 def test_admin_revoke_without_active_link_says_so():
     bot = _bot()
     bot._admin_link_revoke(1, "amir.nasr")
     assert "لینک فعالی" in bot.tg.messages[-1][1]
+    assert bot.tg.last_markup == {"inline_keyboard": []}
 
 
 def test_billing_shows_account_name():

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+from typing import Any
 
 from .. import i18n, timeutil
 from ..links import build_link, build_soroush_invite, make_token
@@ -36,24 +37,26 @@ class AdminMixin:
         text = i18n.t("admin_prompt_name")
         if prefix:
             text = f"{prefix}\n\n{text}"
-        self.tg.send_message(
+        self._flow_step(
             chat_id,
             text,
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
 
     def _begin_add_user(self, chat_id: int) -> None:
+        self._flow_begin(chat_id)
         self._ask_name(chat_id)
 
     def _begin_add_config(
         self, chat_id: int, account_id: str, request_id: int | None = None
     ) -> None:
+        self._flow_begin(chat_id)
         self._state[chat_id] = {
             "state": State.ADMIN_ADD_CONFIG_NAME,
             "account": account_id,
             "config_request_id": request_id,
         }
-        self.tg.send_message(
+        self._flow_step(
             chat_id,
             i18n.t("admin_prompt_config_name"),
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
@@ -78,28 +81,27 @@ class AdminMixin:
         return build_link(username, token)
 
     def _send_link_bundle(
-        self,
-        chat_id: int,
-        peer_name: str,
-        nav_rows: list,
-        *,
-        ctx: ScreenCtx | None = None,
-    ) -> bool:
-        """Send the customer-ready invite text (single message)."""
+        self, chat_id: int, peer_name: str, nav_rows: list
+    ) -> dict[str, Any]:
+        """Send the customer-ready invite as a standalone message.
+
+        The invite must never replace the admin's tracked screen: leaving that
+        screen untouched lets `_resurface_menus()` re-post it below the invite
+        after the dispatch, so navigation stays at the bottom of the chat.
+        """
         link = self._issue_link(chat_id, peer_name)
         account_id = self.db.get_owner_id_for_peer(peer_name) or peer_name
         if link is None:
             rows = nav_rows or [
                 [self.tg.btn(i18n.t("back"), _CB_ADMIN)]
             ]
-            self._screen(
-                ctx,
+            return self._screen(
+                None,
                 chat_id,
                 i18n.t("admin_link_unavailable"),
                 reply_markup=self.tg.keyboard(rows),
-                track=ctx is not None,
+                track=False,
             )
-            return False
         ttl = self._ttl_label()
         rows = list(nav_rows) + [
             [
@@ -124,13 +126,13 @@ class AdminMixin:
                     ttl=ttl,
                 )
             )
-            self._screen(
-                ctx,
+            result = self._screen(
+                None,
                 chat_id,
                 text,
                 parse_mode="HTML",
                 reply_markup=self.tg.keyboard(rows),
-                track=ctx is not None,
+                track=False,
             )
         else:
             text = i18n.with_header(
@@ -142,14 +144,14 @@ class AdminMixin:
                     ttl=ttl,
                 )
             )
-            self._screen(
-                ctx,
+            result = self._screen(
+                None,
                 chat_id,
                 text,
                 reply_markup=self.tg.keyboard(rows),
-                track=ctx is not None,
+                track=False,
             )
-        return True
+        return result
 
     def _admin_link_revoke(
         self, chat_id: int, account_id: str, *, ctx: ScreenCtx | None = None
@@ -160,21 +162,16 @@ class AdminMixin:
             if removed
             else i18n.t("admin_link_revoke_none")
         )
-        nav_rows = [
-            [
-                self.tg.btn(
-                    i18n.t("admin_link_new_btn"),
-                    self._admin_cb(_CB_ADMIN_LINK_OWNER, account_id),
-                )
-            ],
-            [
-                self.tg.btn(
-                    i18n.t("admin_nav_detail"),
-                    self._admin_cb(_CB_ADMIN_OWNER, account_id),
-                )
-            ],
-        ]
-        self._screen(ctx, chat_id, text, reply_markup=self.tg.keyboard(nav_rows))
+        # Replace the invite message itself with a button-free notice; the
+        # account menu stays tracked and is re-posted below it after dispatch.
+        self._screen(
+            ctx,
+            chat_id,
+            text,
+            reply_markup=self.tg.keyboard([]),
+            track=False,
+        )
+        self._mark_standalone(ctx)
 
     def _admin_ids_for(self, uid: int) -> list[int]:
         if uid < 0:
@@ -287,10 +284,8 @@ class AdminMixin:
             self._screen(ctx, chat_id, i18n.t("admin_account_not_found"), reply_markup=kb)
             return
         debt = self._owner_debt_breakdown(account_id)
-        due_line = (
-            i18n.t("billing_current_due", amount=timeutil.format_toman_fa(debt["due"]))
-            if debt["due"] > 0
-            else i18n.t("billing_settled")
+        due_line = i18n.t(
+            "billing_current_due", amount=timeutil.format_toman_fa(debt["due"])
         )
         lines = [
             i18n.t("billing_account_name", name=account_id),
@@ -429,11 +424,12 @@ class AdminMixin:
                 )
             ],
         ]
-        self._send_link_bundle(chat_id, peer_name, nav_rows, ctx=ctx)
+        self._send_link_bundle(chat_id, peer_name, nav_rows)
 
     def _admin_cap_set(self, chat_id: int, peer_name: str) -> None:
+        self._flow_begin(chat_id)
         self._state[chat_id] = {"state": State.ADMIN_CAP_VALUE, "peer": peer_name}
-        self.tg.send_message(
+        self._flow_step(
             chat_id,
             i18n.t("admin_prompt_cap"),
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
@@ -585,13 +581,14 @@ class AdminMixin:
             self._notice_or_toast(ctx, chat_id, i18n.t("toast_admin_request_gone"))
             return
         suggested = req["want_name"]
+        self._flow_begin(chat_id)
         self._state[chat_id] = {
             "state": State.ADMIN_JOIN_NAME,
             "join_uid": uid,
             "join_display": req.get("display_name"),
             "suggested_name": suggested,
         }
-        self.tg.send_message(
+        self._flow_step(
             chat_id,
             i18n.t("admin_join_prompt_name", name=suggested),
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),

@@ -161,6 +161,13 @@ class CoreMixin:
         # parse_mode). Used so slash commands edit the current screen instead of
         # stacking messages, and so a fresh message can move the menu back down.
         self._screens: dict[int, tuple[Any, int, str, Any, str]] = {}
+        # Multi-step operations hold the menu in place and remember the
+        # messages they send, so those can be removed once the operation wins.
+        self._flow_active: set[int] = set()
+        self._flow_messages: dict[int, list[int]] = {}
+        self._flow_result: dict[int, int] = {}
+        # Last config file / QR shown per chat: (message_id, config name).
+        self._deliveries: dict[int, dict[str, tuple[int, str]]] = {}
         self._offset_path = cfg.telegram_state_path
         self._offset = self._load_offset()
         self._bot_username = ""
@@ -231,6 +238,8 @@ class CoreMixin:
         """
         with self._send_lock:
             for chat_id, state in list(self._screens.items()):
+                if chat_id in self._flow_active and chat_id in self._state:
+                    continue  # a multi-step operation owns the chat until it ends
                 transport, menu_id, text, keyboard, parse_mode = state
                 last_sent = transport.sent_ids.get(abs(chat_id))
                 if last_sent is None or last_sent == menu_id:
@@ -277,6 +286,17 @@ class CoreMixin:
         state = self._screens.get(chat_id)
         if state is not None:
             state[0].sent_ids[abs(chat_id)] = state[1]
+
+    def _mark_standalone(self, ctx: ScreenCtx | None) -> None:
+        """Mark an edited standalone message as the chat's newest send.
+
+        Editing does not update the transport's `sent_ids`, so after an invite
+        is replaced in place (e.g. by a revoke notice) the menu tracker would
+        think the menu is still last. This marker makes `_resurface_menus()`
+        re-post the menu below that message, leaving it visible at the bottom.
+        """
+        if ctx is not None and ctx.is_callback and ctx.message_id is not None:
+            ctx.tg.sent_ids[abs(ctx.chat_id)] = ctx.message_id
 
     def _screen(
         self,
@@ -356,6 +376,66 @@ class CoreMixin:
         """Remove a handled request card (never a tracked screen)."""
         if ctx is not None and ctx.is_callback and ctx.message_id is not None:
             ctx.tg.delete_message(ctx.chat_id, ctx.message_id)
+
+    # ── FLOW MESSAGE CLEANUP ───────────────────────────────────
+    def _delete_message(
+        self, chat_id: int, message_id: int, *, sender: Any | None = None
+    ) -> bool:
+        """Remove a bot message; a message Telegram won't delete is harmless."""
+        transport = sender or self.tg
+        try:
+            return bool(transport.delete_message(chat_id, message_id))
+        except Exception:
+            log.debug(
+                "event=cleanup-delete-error chat=%s msg=%s",
+                chat_id,
+                message_id,
+                exc_info=True,
+            )
+            return False
+
+    def _flow_begin(self, chat_id: int) -> None:
+        """Hold the menu still while a multi-step operation is in progress."""
+        self._flow_active.add(chat_id)
+        self._flow_messages[chat_id] = []
+
+    def _flow_step(self, chat_id: int, text: str, **kwargs: Any) -> dict[str, Any]:
+        """Send an intermediate prompt that will be removed on success."""
+        result = self.tg.send_message(chat_id, text, **kwargs)
+        message_id = self._message_id(result)
+        if message_id is not None and chat_id in self._flow_active:
+            self._flow_messages.setdefault(chat_id, []).append(message_id)
+        return result
+
+    def _flow_cancel(self, chat_id: int) -> None:
+        """Release a flow that ended without a completed operation."""
+        self._flow_active.discard(chat_id)
+        self._flow_messages.pop(chat_id, None)
+
+    def _flow_finish(self, chat_id: int, *, result: Any = None) -> None:
+        """Drop step messages and the previous result once a flow succeeds."""
+        for message_id in self._flow_messages.pop(chat_id, []):
+            self._delete_message(chat_id, message_id)
+        previous = self._flow_result.pop(chat_id, None)
+        if previous is not None:
+            self._delete_message(chat_id, previous)
+        message_id = self._message_id(result)
+        if message_id is not None:
+            self._flow_result[chat_id] = message_id
+        self._flow_cancel(chat_id)
+
+    def _replace_delivery(
+        self, chat_id: int, peer_name: str, kind: str, result: Any, *, sender: Any
+    ) -> None:
+        """Keep only the newest config file / QR (and its pair) in a chat."""
+        message_id = self._message_id(result)
+        if message_id is None:
+            return
+        tracked = self._deliveries.setdefault(chat_id, {})
+        for other_kind, (old_id, old_peer) in list(tracked.items()):
+            if other_kind == kind or old_peer != peer_name:
+                self._delete_message(chat_id, old_id, sender=sender)
+        tracked[kind] = (message_id, peer_name)
 
     def _dispatch_on(self, platform: str, update: dict[str, Any]) -> None:
         sender = self.soroush if platform == "soroush" else self.tg
@@ -866,6 +946,7 @@ class CoreMixin:
         # route
         if data == _CB_BACK:
             self._state.pop(chat_id, None)
+            self._flow_cancel(chat_id)
             self._show_menu(chat_id, cq.get("from", {}), ctx=ctx)
             return
         if data in (_CB_CONFIGS, _CB_CONNECT):  # legacy "cnx" buttons

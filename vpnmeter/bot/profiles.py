@@ -50,13 +50,14 @@ class ProfilesMixin:
         caption = i18n.t(
             "config_caption", account=user.account_id, config=peer.name
         )
-        sender.send_document(
+        result = sender.send_document(
             chat_id,
             cfg_text.encode("utf-8"),
             filename=f"{peer.name}.conf",
             caption=caption,
             reply_markup=self._config_action_kb(peer.name),
         )
+        self._replace_delivery(chat_id, peer.name, "config", result, sender=sender)
 
     def _send_profile_qr(self, chat_id: int, user, peer_name: str) -> None:
         peer = self._owner_peer(user, peer_name)
@@ -80,10 +81,11 @@ class ProfilesMixin:
             qr = segno.make(cfg_text, error="m")
             buf = io.BytesIO()
             qr.save(buf, kind="png", scale=8, border=2)
-            sender.send_photo(
+            result = sender.send_photo(
                 chat_id,
                 buf.getvalue(),
                 caption=caption,
             )
         except ImportError:
-            sender.send_message(chat_id, caption)
+            result = sender.send_message(chat_id, caption)
+        self._replace_delivery(chat_id, peer.name, "qr", result, sender=sender)

@@ -130,15 +130,12 @@ class HelpersMixin:
         ]
         if include_due:
             lines.append("")
-            if debt["due"] > 0:
-                lines.append(
-                    i18n.t(
-                        "billing_current_due",
-                        amount=timeutil.format_toman_fa(debt["due"]),
-                    )
+            lines.append(
+                i18n.t(
+                    "billing_current_due",
+                    amount=timeutil.format_toman_fa(debt["due"]),
                 )
-            else:
-                lines.append(i18n.t("billing_settled"))
+            )
         lines.append("")
         lines.append(
             i18n.t("billing_rate_note", price=timeutil.format_toman_fa(debt["price"]))
@@ -165,15 +162,12 @@ class HelpersMixin:
         ]
         if include_due:
             lines.append("")
-            if debt["due"] > 0:
-                lines.append(
-                    i18n.t(
-                        "billing_current_due",
-                        amount=timeutil.format_toman_fa(debt["due"]),
-                    )
+            lines.append(
+                i18n.t(
+                    "billing_current_due",
+                    amount=timeutil.format_toman_fa(debt["due"]),
                 )
-            else:
-                lines.append(i18n.t("billing_settled"))
+            )
         lines.append("")
         lines.append(
             i18n.t("billing_rate_note", price=timeutil.format_toman_fa(debt["price"]))

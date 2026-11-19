@@ -93,12 +93,9 @@ class UserMixin:
         debt = self._owner_debt_breakdown(account)
         lines.append("")
         lines.append(i18n.t("home_debt_title"))
-        if debt["due"] > 0:
-            lines.append(
-                i18n.t("home_debt_amount", amount=timeutil.format_toman_fa(debt["due"]))
-            )
-        else:
-            lines.append(i18n.t("home_account_settled"))
+        lines.append(
+            i18n.t("home_debt_amount", amount=timeutil.format_toman_fa(debt["due"]))
+        )
         lines.append("")
         lines.append(
             i18n.t(
@@ -264,12 +261,9 @@ class UserMixin:
             )
             return
         debt = self._owner_debt_breakdown(user.account_id)
-        if debt["due"] > 0:
-            due_line = i18n.t(
-                "billing_current_due", amount=timeutil.format_toman_fa(debt["due"])
-            )
-        else:
-            due_line = i18n.t("billing_settled")
+        due_line = i18n.t(
+            "billing_current_due", amount=timeutil.format_toman_fa(debt["due"])
+        )
         lines = [
             i18n.t("billing_account_name", name=user.account_id),
             i18n.t(

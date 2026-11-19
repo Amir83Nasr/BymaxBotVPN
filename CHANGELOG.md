@@ -40,10 +40,17 @@
   message; when an edit fails the superseded message is deleted. Short one-tap
   results appear as callback toasts. Files, QR images, `/start` welcomes and
   monthly notices stay as separate messages, and edits fall back to a new
-  message if the platform cannot edit the original. After any standalone
-  message (config file, QR, prompts, creation results, notices), the menu is
-  re-posted as the last chat message and its previous copy is deleted, so it
-  no longer drifts upward while the other messages remain in the chat.
+  message if the platform cannot edit the original. After standalone messages
+  (config file, QR, notices), the menu is re-posted as the last chat message
+  and its previous copy is deleted, so it no longer drifts upward while the
+  other messages remain in the chat. Multi-step operations (add user/config,
+  join approval, cap change) now hold the menu in place until the operation
+  completes: intermediate prompts and the previous operation's result are
+  deleted on success, and only the newest config file / QR pair is kept.
+  Invite links issued from an admin account or configuration view are standalone
+  too: the link stays above the freshly re-posted menu instead of replacing it.
+  Revoking a link turns the invite message into a button-free notice and keeps
+  the account menu at the bottom of the chat.
 - **Tidier navigation:** history, billing, help, support and empty-state screens
   keep a working back button; expired invite links offer the join button again.
   Handled admin request cards are removed instead of leaving stale buttons.
