@@ -230,6 +230,96 @@ class Telegram:
             raise TelegramError(f"api error: {data.get('description')}")
         return data["result"]
 
+    # ── EDITING / REPLACING MESSAGES ──────────────────────────
+    def edit_message_text(
+        self,
+        chat_id: int,
+        message_id: int,
+        text: str,
+        *,
+        reply_markup: dict | None = None,
+        parse_mode: str = "",
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text,
+        }
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
+        return self._call("editMessageText", payload, timeout=self._connect_timeout)
+
+    def edit_message_reply_markup(
+        self, chat_id: int, message_id: int, reply_markup: dict
+    ) -> dict[str, Any]:
+        return self._call(
+            "editMessageReplyMarkup",
+            {
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "reply_markup": reply_markup,
+            },
+            timeout=self._connect_timeout,
+        )
+
+    def delete_message(self, chat_id: int, message_id: int) -> bool:
+        """Remove one bot-owned message. Failures are non-fatal."""
+        try:
+            self._call(
+                "deleteMessage",
+                {"chat_id": chat_id, "message_id": message_id},
+                timeout=self._connect_timeout,
+            )
+            return True
+        except TelegramError as exc:
+            log.info(
+                "event=delete-fallback chat=%s msg=%s err=%s", chat_id, message_id, exc
+            )
+            return False
+
+    def show_screen(
+        self,
+        chat_id: int,
+        message_id: int | None,
+        text: str,
+        *,
+        reply_markup: dict | None = None,
+        parse_mode: str = "",
+        current_text: str | None = None,
+    ) -> dict[str, Any]:
+        """Edit a menu message in place, falling back to a fresh send.
+
+        Media messages (file/QR/welcome photo) cannot be turned into text by
+        editMessageText; Soroush may not implement the edit methods at all.
+        In either case a new message is preferable to losing navigation.
+        """
+        if message_id is not None:
+            # An edit with no reply_markup keeps the old keyboard attached.
+            edit_markup = reply_markup if reply_markup is not None else self.keyboard([])
+            try:
+                if current_text == text:
+                    return self.edit_message_reply_markup(
+                        chat_id, message_id, edit_markup
+                    )
+                return self.edit_message_text(
+                    chat_id,
+                    message_id,
+                    text,
+                    reply_markup=edit_markup,
+                    parse_mode=parse_mode,
+                )
+            except TelegramError as exc:
+                if exc.status_code == 400 and "not modified" in str(exc).lower():
+                    return {}
+                log.info(
+                    "event=edit-fallback chat=%s msg=%s err=%s", chat_id, message_id, exc
+                )
+        return self.send_message(
+            chat_id, text, reply_markup=reply_markup, parse_mode=parse_mode
+        )
+
     # ── INLINE KEYBOARD HELPER ────────────────────────────────
     @staticmethod
     def keyboard(rows: list[list[dict[str, str]]]) -> dict[str, Any]:
@@ -293,3 +383,20 @@ class Soroush(Telegram):
         reply_markup: dict | None = None,
     ) -> dict[str, Any]:
         return super().send_photo(abs(chat_id), photo_bytes, caption, reply_markup)
+
+    def edit_message_text(
+        self,
+        chat_id: int,
+        message_id: int,
+        text: str,
+        **kw,
+    ) -> dict[str, Any]:
+        return super().edit_message_text(abs(chat_id), message_id, text, **kw)
+
+    def edit_message_reply_markup(
+        self, chat_id: int, message_id: int, reply_markup: dict
+    ) -> dict[str, Any]:
+        return super().edit_message_reply_markup(abs(chat_id), message_id, reply_markup)
+
+    def delete_message(self, chat_id: int, message_id: int) -> bool:
+        return super().delete_message(abs(chat_id), message_id)

@@ -27,7 +27,8 @@ STR = {
     "not_authorized": (
         "⛔️ دسترسی ندارید\n\n"
         "حسابی برای شما ثبت نشده است.\n"
-        "از دکمه «📝 درخواست عضویت» استفاده کنید یا با ادمین هماهنگ کنید.\n\n"
+        "دستور /start را ارسال کنید تا گزینه درخواست عضویت نمایش داده شود، "
+        "یا با ادمین هماهنگ شوید.\n\n"
         "🛟 ادمین: {admin}"
     ),
     "unknown_command": "🤔 دستور ناشناخته.\n\nلطفاً از دکمه‌های منو استفاده کنید.",
@@ -50,6 +51,15 @@ STR = {
     "join_approve_btn": "✅ تایید",
     "join_reject_btn": "❌ رد",
     "admin_joins_btn": "📥 درخواست‌ها",
+    # ── SHORT CALLBACK TOASTS ─────────────────────────────────
+    "toast_config_request_sent": "📥 درخواست ارسال شد",
+    "toast_join_received": "📥 درخواست ثبت شد",
+    "toast_pending": "⏳ درخواست در انتظار بررسی است",
+    "toast_busy": "⏳ لطفاً کمی بعد تلاش کنید",
+    "toast_admin_request_gone": "ℹ️ درخواست قبلاً بررسی شده است",
+    "toast_admin_rejected": "❌ درخواست رد شد",
+    "toast_admin_blocked": "🔒 مسدود شد",
+    "toast_admin_unblocked": "🔓 آزاد شد",
     # ── START / EPHEMERAL ─────────────────────────────────────
     "welcome_unbound": (
         "👋 سلام!\n\n"

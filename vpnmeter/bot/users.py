@@ -17,6 +17,7 @@ from .callbacks import (
     _CB_CONNECT_QR_PEER,
     _CB_PAY_PREV,
 )
+from .context import ScreenCtx
 
 log = logging.getLogger(__name__)
 
@@ -119,8 +120,10 @@ class UserMixin:
             )
         lines.append("")
         lines.append(i18n.t("configs_count", n=timeutil.to_fa_digits(str(len(configs)))))
-        lines.append("")
-        lines.append(i18n.t("home_support", handle="@" + self.cfg.telegram_support_handle))
+        handle = self._support_handle()
+        if handle:
+            lines.append("")
+            lines.append(i18n.t("home_support", handle=handle))
         return "\n".join(lines)
 
     # ── CONFIGURATIONS (account -> many configurations) ──────
@@ -137,7 +140,9 @@ class UserMixin:
         configs = self._user_configs(user)
         return configs[0] if configs else None
 
-    def _show_configs(self, chat_id: int, user) -> None:
+    def _show_configs(
+        self, chat_id: int, user, *, ctx: ScreenCtx | None = None
+    ) -> None:
         if not user:
             self.tg.send_message(
                 chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
@@ -145,8 +150,8 @@ class UserMixin:
             return
         configs = self._user_configs(user)
         if not configs:
-            self.tg.send_message(
-                chat_id, i18n.t("configs_empty"), reply_markup=self._configs_kb()
+            self._screen(
+                ctx, chat_id, i18n.t("configs_empty"), reply_markup=self._configs_kb(user)
             )
             return
         lines = [
@@ -155,7 +160,8 @@ class UserMixin:
             "",
             i18n.t("configs_prompt"),
         ]
-        self.tg.send_message(
+        self._screen(
+            ctx,
             chat_id,
             i18n.with_header("\n".join(lines)),
             reply_markup=self._configs_kb(user, configs),
@@ -178,7 +184,9 @@ class UserMixin:
         rows.append([self.tg.btn(i18n.t("back"), _CB_BACK)])
         return self.tg.keyboard(rows)
 
-    def _show_config(self, chat_id: int, user, peer_name: str) -> None:
+    def _show_config(
+        self, chat_id: int, user, peer_name: str, *, ctx: ScreenCtx | None = None
+    ) -> None:
         """Show one configuration's actions and usage report."""
         if not user:
             self.tg.send_message(
@@ -227,15 +235,18 @@ class UserMixin:
             ],
             [self.tg.btn(i18n.t("back"), _CB_CONFIGS)],
         ]
-        self.tg.send_message(
+        self._screen(
+            ctx,
             chat_id,
             i18n.with_header("\n".join(lines)),
             reply_markup=self.tg.keyboard(rows),
         )
 
-    def _show_connect(self, chat_id: int, user) -> None:
+    def _show_connect(
+        self, chat_id: int, user, *, ctx: ScreenCtx | None = None
+    ) -> None:
         """The /config command opens the account's Configurations section."""
-        self._show_configs(chat_id, user)
+        self._show_configs(chat_id, user, ctx=ctx)
 
     # ── BILLING (ACCOUNT TOTALS) ──────────────────────────────
     def _billing_lines(self, peer_name: str, *, title: str) -> list[str]:
@@ -246,7 +257,9 @@ class UserMixin:
             *self._account_report(peer_name, include_due=False),
         ]
 
-    def _show_billing(self, chat_id: int, user) -> None:
+    def _show_billing(
+        self, chat_id: int, user, *, ctx: ScreenCtx | None = None
+    ) -> None:
         """Account-wide report: totals over every configuration of the account."""
         if not user:
             self.tg.send_message(
@@ -274,12 +287,22 @@ class UserMixin:
         rows = []
         if debt["due"] > 0:
             rows.append([self.tg.btn(i18n.t("billing_pay_btn"), _CB_PAY_PREV)])
-        rows.append([self.tg.btn(i18n.t("menu_configs"), _CB_CONFIGS)])
-        self.tg.send_message(
-            chat_id, i18n.with_header("\n".join(lines)), reply_markup=self.tg.keyboard(rows)
+        rows.append(
+            [
+                self.tg.btn(i18n.t("menu_configs"), _CB_CONFIGS),
+                self.tg.btn(i18n.t("back"), _CB_BACK),
+            ]
+        )
+        self._screen(
+            ctx,
+            chat_id,
+            i18n.with_header("\n".join(lines)),
+            reply_markup=self.tg.keyboard(rows),
         )
 
-    def _show_config_report(self, chat_id: int, user, peer_name: str) -> None:
+    def _show_config_report(
+        self, chat_id: int, user, peer_name: str, *, ctx: ScreenCtx | None = None
+    ) -> None:
         """Individual usage report of one configuration."""
         if not user:
             self.tg.send_message(
@@ -298,13 +321,21 @@ class UserMixin:
             title=i18n.t("config_report_title", name=peer.display_name),
         )
         rows = [[self.tg.btn(i18n.t("back"), _CB_CONFIG_SELECT + peer.name[:50])]]
-        self.tg.send_message(
+        self._screen(
+            ctx,
             chat_id,
             i18n.with_header("\n".join(lines)),
             reply_markup=self.tg.keyboard(rows),
         )
 
-    def _show_usage_history(self, chat_id: int, user, peer_name: str | None = None) -> None:
+    def _show_usage_history(
+        self,
+        chat_id: int,
+        user,
+        peer_name: str | None = None,
+        *,
+        ctx: ScreenCtx | None = None,
+    ) -> None:
         """Monthly usage history of one configuration (selected by default)."""
         if not user:
             self.tg.send_message(
@@ -323,4 +354,10 @@ class UserMixin:
             "",
             *self._usage_history_lines(peer.name),
         ]
-        self.tg.send_message(chat_id, i18n.with_header("\n".join(lines)))
+        rows = [[self.tg.btn(i18n.t("back"), _CB_CONFIG_SELECT + peer.name[:50])]]
+        self._screen(
+            ctx,
+            chat_id,
+            i18n.with_header("\n".join(lines)),
+            reply_markup=self.tg.keyboard(rows),
+        )

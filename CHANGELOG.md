@@ -34,6 +34,16 @@
 
 ### Changed
 
+- **In-place menu navigation:** menu buttons now edit the previous bot message
+  instead of sending a new one, so text and keyboards update in place. Slash
+  commands (`/menu`, `/config`, `/account`, `/help`, `/support`) reuse that same
+  message; when an edit fails the superseded message is deleted. Short one-tap
+  results appear as callback toasts. Files, QR images, `/start` welcomes and
+  monthly notices stay as separate messages, and edits fall back to a new
+  message if the platform cannot edit the original.
+- **Tidier navigation:** history, billing, help, support and empty-state screens
+  keep a working back button; expired invite links offer the join button again.
+  Handled admin request cards are removed instead of leaving stale buttons.
 - **GB usage precision:** all usage reports now show one decimal (e.g. `۳.۵`
   instead of `۴` for 3.5 GiB) in the home, configuration, account, admin and
   history views. Billing still uses whole billed GiB, so prices and dues are

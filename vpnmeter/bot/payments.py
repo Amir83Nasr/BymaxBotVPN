@@ -6,13 +6,16 @@ import logging
 
 from .. import i18n, timeutil
 from .callbacks import _CB_BILLING, _CB_CONFIGS
+from .context import ScreenCtx
 
 log = logging.getLogger(__name__)
 
 
 class PaymentsMixin:
     # ── SELF-CONFIRM PAYMENT (single step) ─────────────────────
-    def _pay_confirm(self, chat_id: int, user) -> None:
+    def _pay_confirm(
+        self, chat_id: int, user, *, ctx: ScreenCtx | None = None
+    ) -> None:
         if not user:
             self.tg.send_message(
                 chat_id, i18n.t("not_authorized", admin=self._admin_contact_label(chat_id))
@@ -34,7 +37,8 @@ class PaymentsMixin:
             after = self._owner_debt_breakdown(account)["due"]
             payments = self.db.list_owner_payments(account)
             last = payments[0] if payments else None
-            self.tg.send_message(
+            self._screen(
+                ctx,
                 chat_id,
                 i18n.t(
                     "pay_confirmed",

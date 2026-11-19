@@ -44,12 +44,22 @@ class _TG:
         self.photos: list[tuple[int, str]] = []
         self.last_markup: dict | None = None
         self.markups: list[dict | None] = []
+        self.edits: list[tuple[int, int, str, dict | None]] = []
+        self.acks: list[tuple[str, str]] = []
+        self.deleted: list[tuple[int, int]] = []
+        self.edit_error: str | None = None
+        self._next_id = 1000
 
     def send_message(self, chat_id, text, **kw):
         self.messages.append((chat_id, text))
         self.last_markup = kw.get("reply_markup")
         self.markups.append(self.last_markup)
-        return {}
+        self._next_id += 1
+        return {"message_id": self._next_id}
+
+    def delete_message(self, chat_id, message_id):
+        self.deleted.append((chat_id, message_id))
+        return True
 
     def send_document(self, chat_id, data, filename, **kw):
         self.documents.append((chat_id, filename))
@@ -62,8 +72,20 @@ class _TG:
         self.last_markup = k.get("reply_markup")
         return {}
 
-    def answer_callback(self, *a, **k):
+    def answer_callback(self, callback_id="", text="", **k):
+        self.acks.append((callback_id, text))
         return {}
+
+    def show_screen(self, chat_id, message_id, text, **kw):
+        markup = kw.get("reply_markup")
+        if message_id is not None and not self.edit_error:
+            # Mirrors Telegram.show_screen: editing always sends an explicit
+            # keyboard, so screens without buttons clear the old one.
+            edit_markup = markup if markup is not None else {"inline_keyboard": []}
+            self.edits.append((chat_id, message_id, text, edit_markup))
+            self.last_markup = edit_markup
+            return {"message_id": message_id}
+        return self.send_message(chat_id, text, reply_markup=markup)
 
     @staticmethod
     def keyboard(rows, **k):
@@ -413,7 +435,12 @@ def test_config_history_and_report_are_scoped_to_one_configuration():
     assert "تاریخچه مصرف کانفیگ" in text
     assert "amir.nasr" in text
     assert "amir.nasr-laptop" not in text
-    assert bot.tg.last_markup is None  # no back button under the history output
+    codes = [
+        b["callback_data"]
+        for row in bot.tg.last_markup["inline_keyboard"]
+        for b in row
+    ]
+    assert codes == ["cf<amir.nasr"]
     bot._show_config_report(100, bot.db.get_user(100), "amir.nasr-laptop")
     text = bot.tg.messages[-1][1]
     assert "گزارش مصرف کانفیگ" in text
@@ -871,3 +898,209 @@ def test_billing_shows_account_name():
     text = bot.tg.messages[-1][1]
     assert "نام حساب: amir.nasr" in text
     assert text.index("نام حساب") < text.index("📊 مصرف و حساب")
+
+
+# ── IN-PLACE NAVIGATION ─────────────────────────────────────────────────────
+
+
+def _cb(data: str, chat_id: int = 100, message_id: int | None = 77, **extra):
+    msg = {"chat": {"id": chat_id}, "message_id": message_id}
+    msg.update(extra)
+    return {"id": "cb1", "data": data, "from": {"id": chat_id}, "message": msg}
+
+
+def test_menu_navigation_edits_the_same_message():
+    bot = _bot()
+    bot._handle_callback(_cb("cfgs"))
+    assert len(bot.tg.edits) == 1
+    assert bot.tg.messages == []
+    assert "👤 حساب: amir.nasr" in bot.tg.edits[-1][2]
+    codes = [b["callback_data"] for row in bot.tg.edits[-1][3]["inline_keyboard"] for b in row]
+    assert codes == ["cf<amir.nasr", "cf<amir.nasr-laptop", "cqr", "back"]
+
+    bot._handle_callback(_cb("cf<amir.nasr"))
+    assert len(bot.tg.edits) == 2
+    assert bot.tg.edits[-1][:2] == (100, 77)
+    codes = [b["callback_data"] for row in bot.tg.edits[-1][3]["inline_keyboard"] for b in row]
+    assert codes == [
+        "cnx<amir.nasr",
+        "cnq<amir.nasr",
+        "cfh<amir.nasr",
+        "cfgs",
+    ]
+
+    bot._handle_callback(_cb("back"))
+    assert bot.tg.edits[-1][2] == "🏠 منوی اصلی:"
+    assert len(bot.tg.edits) == 3
+    assert bot.tg.messages == []
+
+
+def test_command_reuses_the_current_screen():
+    bot = _bot()
+    bot._handle_callback(_cb("cfgs"))
+    bot._handle_message(
+        {"chat": {"id": 100}, "from": {"id": 100}, "text": "/config"}
+    )
+    assert len(bot.tg.edits) == 2
+    assert bot.tg.edits[-1][:2] == (100, 77)
+    assert "👤 حساب: amir.nasr" in bot.tg.edits[-1][2]
+    assert bot.tg.messages == []
+
+
+def test_callback_without_message_id_keeps_the_legacy_send():
+    bot = _bot()
+    bot._handle_callback(_cb("cqr", message_id=None))
+    assert bot.tg.edits == []
+    assert "ارسال شد" in bot.tg.messages[-1][1]
+    assert bot.tg.acks == [("cb1", "")]
+
+
+def test_edit_failure_falls_back_to_a_new_message():
+    bot = _bot()
+    bot.tg.edit_error = "message can't be edited"
+    bot._handle_callback(_cb("cfgs"))
+    assert bot.tg.edits == []
+    assert "👤 حساب: amir.nasr" in bot.tg.messages[-1][1]
+
+
+def test_history_keeps_a_back_button_on_edit_and_on_fresh_send():
+    def codes(markup):
+        return [
+            b["callback_data"] for row in markup["inline_keyboard"] for b in row
+        ]
+
+    bot = _bot()
+    bot._handle_callback(_cb("cfh<amir.nasr"))
+    assert codes(bot.tg.edits[-1][3]) == ["cf<amir.nasr"]
+    bot.tg.messages.clear()
+    bot._show_usage_history(100, bot.db.get_user(100), "amir.nasr")
+    assert codes(bot.tg.last_markup) == ["cf<amir.nasr"]
+
+
+def test_config_request_uses_a_single_toast_without_a_new_message():
+    bot = _bot()
+    bot._notify = lambda *a, **k: True
+    bot._handle_callback(_cb("cqr"))
+    assert bot.tg.edits == []
+    assert bot.tg.messages == []
+    assert bot.tg.acks == [("cb1", "📥 درخواست ارسال شد")]
+
+    bot._handle_callback(_cb("cqr"))
+    assert bot.tg.acks[-1] == ("cb1", "⏳ درخواست در انتظار بررسی است")
+
+
+def test_ack_is_sent_even_when_routing_raises():
+    bot = _bot()
+    bot._show_configs = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+    try:
+        bot._handle_callback(_cb("cfgs"))
+    except RuntimeError:
+        pass
+    assert bot.tg.acks == [("cb1", "")]
+
+
+def test_admin_queue_card_back_refreshes_fresh_instead_of_editing_the_card():
+    bot = _bot()
+    bot.db.add_config_request(100, "amir.nasr", "امیرحسین")
+    bot._handle_callback(_cb("a_joins", chat_id=1))
+    assert len(bot.tg.edits) == 1  # header only
+    fresh = len(bot.tg.messages)
+    assert fresh == 1  # one config-request card (no pending join)
+
+    card = _cb("a_joins", chat_id=1, message_id=90)
+    card["message"]["reply_markup"] = {
+        "inline_keyboard": [[{"callback_data": "a_cno<1"}]]
+    }
+    bot._handle_callback(card)
+    assert len(bot.tg.edits) == 1  # no card was replaced by the header
+    assert len(bot.tg.messages) == fresh + 2  # fresh header + the card
+    assert bot.tg.deleted == [(1, 90)]  # the clicked card is gone
+
+
+def test_commands_and_help_reuse_one_message():
+    bot = _bot()
+
+    def msg(text):
+        return {"chat": {"id": 100}, "from": {"id": 100}, "text": text}
+
+    bot._handle_message(msg("/menu"))
+    assert len(bot.tg.messages) == 1
+    message_id = 1001  # first id returned by the fake send
+
+    bot._handle_message(msg("/help"))
+    assert bot.tg.edits[-1][:2] == (100, message_id)
+    assert "راهنمای استفاده" in bot.tg.edits[-1][2]
+
+    bot._handle_message(msg("/support"))
+    assert bot.tg.edits[-1][:2] == (100, message_id)
+    assert "پشتیبانی" in bot.tg.edits[-1][2]
+
+    bot._handle_callback(_cb("back", message_id=message_id))
+    assert bot.tg.edits[-1][2] == "🏠 منوی اصلی:"
+    assert len(bot.tg.messages) == 1
+
+
+def test_edit_fallback_deletes_the_superseded_screen():
+    bot = _bot()
+    bot._handle_message(
+        {"chat": {"id": 100}, "from": {"id": 100}, "text": "/menu"}
+    )
+    bot.tg.edit_error = "message can't be edited"
+    bot._handle_message(
+        {"chat": {"id": 100}, "from": {"id": 100}, "text": "/config"}
+    )
+    assert bot.tg.edits == []
+    assert len(bot.tg.messages) == 2
+    assert bot.tg.deleted == [(100, 1001)]
+
+
+def test_empty_configs_still_offer_the_request_button():
+    bot = _bot()
+    bot.db.bind_user(200, "empty", "empty", False)
+    bot._show_configs(200, bot.db.get_user(200))
+    codes = [b["callback_data"] for row in bot.tg.last_markup["inline_keyboard"] for b in row]
+    assert codes == ["cqr", "back"]
+
+
+def test_billing_has_a_back_button():
+    bot = _bot()
+    bot._handle_message(
+        {"chat": {"id": 100}, "from": {"id": 100}, "text": "/account"}
+    )
+    codes = [b["callback_data"] for row in bot.tg.last_markup["inline_keyboard"] for b in row]
+    assert "back" in codes
+
+
+def test_expired_invite_link_offers_join_button():
+    bot = _bot()
+    bot._handle_message(
+        {"chat": {"id": 100}, "from": {"id": 100}, "text": "/start nope"}
+    )
+    codes = [b["callback_data"] for row in bot.tg.last_markup["inline_keyboard"] for b in row]
+    assert codes == ["join"]
+
+
+def test_admin_card_reject_deletes_the_card_and_toasts():
+    bot = _bot()
+    bot.db.add_config_request(100, "amir.nasr", "امیرحسین")
+    bot._handle_callback(_cb("a_cno<1", chat_id=1, message_id=90))
+    assert bot.tg.deleted == [(1, 90)]
+    assert bot.tg.acks == [("cb1", "❌ درخواست رد شد")]
+    assert len(bot.tg.messages) == 1  # only the requester notification
+    assert "رد شد" in bot.tg.messages[0][1]
+
+
+def test_admin_empty_queue_has_a_back_button():
+    bot = _bot()
+    bot._handle_callback(_cb("a_joins", chat_id=1))
+    codes = [b["callback_data"] for row in bot.tg.last_markup["inline_keyboard"] for b in row]
+    assert codes == ["adm"]
+
+
+def test_admin_block_toggle_toasts_then_edits_the_detail_screen():
+    bot = _bot()
+    bot._handle_callback(_cb("a_bp<amir.nasr", chat_id=1))
+    assert bot.tg.messages == []
+    assert bot.tg.acks == [("cb1", "🔒 مسدود شد")]
+    assert len(bot.tg.edits) == 1
+    assert "⚙️ کانفیگ" in bot.tg.edits[-1][2]

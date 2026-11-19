@@ -10,22 +10,25 @@ import time
 
 from .. import i18n, timeutil
 from ..pivpn import PivpnError
+from .context import ScreenCtx
 
 log = logging.getLogger(__name__)
 
 
 class HelpersMixin:
     # ── JOIN (self-service entry) ─────────────────────────────
-    def _join_begin(self, chat_id: int, from_user: dict) -> None:
+    def _join_begin(
+        self, chat_id: int, from_user: dict, *, ctx: ScreenCtx | None = None
+    ) -> None:
         from ..pivpn import assert_name
 
         from_id = from_user.get("id", 0)
         if self.db.get_user(from_id):
-            self._show_menu(chat_id, {"id": from_id})
+            self._show_menu(chat_id, {"id": from_id}, ctx=ctx)
             return
         pending = self.db.get_join_request(from_id)
         if pending and pending["status"] == "pending":
-            self.tg.send_message(chat_id, i18n.t("join_pending"))
+            self._notice_or_toast(ctx, chat_id, i18n.t("toast_pending"))
             return
         # auto request: no manual name entry, peer name derived from sender id
         display = (
@@ -43,14 +46,14 @@ class HelpersMixin:
         try:
             want = assert_name(want)
         except Exception:
-            self.tg.send_message(chat_id, i18n.t("join_busy"))
+            self._notice_or_toast(ctx, chat_id, i18n.t("toast_busy"))
             return
         try:
             self.db.upsert_join_request(from_id, display, want)
         except Exception:
-            self.tg.send_message(chat_id, i18n.t("join_busy"))
+            self._notice_or_toast(ctx, chat_id, i18n.t("toast_busy"))
             return
-        self.tg.send_message(chat_id, i18n.t("join_received"))
+        self._notice_or_toast(ctx, chat_id, i18n.t("toast_join_received"))
         self._notify_admins_join(from_id, want, display)
 
     # ── HELPERS ───────────────────────────────────────────────

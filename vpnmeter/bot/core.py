@@ -45,6 +45,7 @@ from .callbacks import (
     _CB_PAY_PREV,
     _CB_USAGE_HISTORY,
 )
+from .context import ScreenCtx
 
 log = logging.getLogger(__name__)
 
@@ -156,6 +157,9 @@ class CoreMixin:
         self._send_lock = threading.Lock()
         self.meter = Meter(self.db, self.pivpn)
         self._state: dict[int, dict[str, Any]] = {}
+        # Last rendered screen per chat: (transport, message_id, text). Used so
+        # slash commands edit the current screen instead of stacking messages.
+        self._screens: dict[int, tuple[Any, int, str]] = {}
         self._offset_path = cfg.telegram_state_path
         self._offset = self._load_offset()
         self._bot_username = ""
@@ -196,6 +200,79 @@ class CoreMixin:
             return False
         sender.send_message(uid, text, reply_markup=reply_markup)
         return True
+
+    # ── IN-PLACE NAVIGATION ───────────────────────────────────
+    @staticmethod
+    def _message_id(result: Any) -> int | None:
+        value = result.get("message_id") if isinstance(result, dict) else None
+        return value if isinstance(value, int) else None
+
+    def _command_ctx(self, chat_id: int) -> ScreenCtx:
+        """Context for a command: reuse the chat's last screen when it exists."""
+        stored = self._screens.get(chat_id)
+        usable = stored if stored is not None and stored[0] is self.tg else None
+        return ScreenCtx(
+            chat_id=chat_id,
+            message_id=usable[1] if usable else None,
+            callback_id="",
+            tg=self.tg,
+            last_text=usable[2] if usable else None,
+            is_callback=False,
+        )
+
+    def _screen(
+        self,
+        ctx: ScreenCtx | None,
+        chat_id: int,
+        text: str,
+        *,
+        reply_markup: dict | None = None,
+        parse_mode: str = "",
+    ) -> dict[str, Any]:
+        """Render a screen: edit the target message, or send a fresh one.
+
+        ``ctx=None`` is an explicit fresh send (flows, forced queue refresh).
+        Commands pass a non-callback ctx carrying the chat's last screen id.
+        """
+        transport = ctx.tg if ctx is not None else self.tg
+        target = ctx.message_id if ctx is not None else None
+        if target is not None:
+            result = transport.show_screen(
+                chat_id,
+                target,
+                text,
+                reply_markup=reply_markup,
+                parse_mode=parse_mode,
+                current_text=ctx.last_text if ctx is not None else None,
+            )
+            if ctx is not None:
+                ctx.last_text = text
+        else:
+            result = self.tg.send_message(
+                chat_id, text, reply_markup=reply_markup, parse_mode=parse_mode
+            )
+        message_id = self._message_id(result)
+        if message_id is not None:
+            # show_screen fell back to a fresh send: remove the superseded
+            # screen so the chat does not accumulate dead keyboards.
+            if target is not None and message_id != target:
+                transport.delete_message(chat_id, target)
+            self._screens[chat_id] = (transport, message_id, text)
+        return result
+
+    def _notice_or_toast(
+        self, ctx: ScreenCtx | None, chat_id: int, text: str
+    ) -> None:
+        """Short callback result: popup when editing is possible, else message."""
+        if ctx is not None and ctx.is_callback and ctx.can_edit:
+            ctx.toast(text)
+            return
+        self.tg.send_message(chat_id, text)
+
+    def _drop_card(self, ctx: ScreenCtx | None) -> None:
+        """Remove a handled request card (never a tracked screen)."""
+        if ctx is not None and ctx.is_callback and ctx.message_id is not None:
+            ctx.tg.delete_message(ctx.chat_id, ctx.message_id)
 
     def _dispatch_on(self, platform: str, update: dict[str, Any]) -> None:
         sender = self.soroush if platform == "soroush" else self.tg
@@ -481,27 +558,28 @@ class CoreMixin:
         cmd = text.split(maxsplit=1)[0].lower() if text.startswith("/") else ""
         if "@" in cmd:
             cmd = cmd.split("@", 1)[0]
+        ctx = self._command_ctx(chat_id)
 
         if cmd == "/start":
             payload = text[len(text.split(maxsplit=1)[0]) :].strip()
-            self._handle_start(chat_id, from_user, payload)
+            self._handle_start(chat_id, from_user, payload, ctx=ctx)
             return
         if cmd in ("/menu", "/home"):
-            self._show_menu(chat_id, from_user)
+            self._show_menu(chat_id, from_user, ctx=ctx)
             return
         if cmd == "/config":
             user = self.db.get_user(from_user.get("id", 0))
-            self._show_configs(chat_id, user)
+            self._show_configs(chat_id, user, ctx=ctx)
             return
         if cmd in ("/account", "/billing"):
             user = self.db.get_user(from_user.get("id", 0))
-            self._show_billing(chat_id, user)
+            self._show_billing(chat_id, user, ctx=ctx)
             return
         if cmd == "/support":
-            self._send_support(chat_id)
+            self._send_support(chat_id, ctx=ctx)
             return
         if cmd == "/help":
-            self._send_help(chat_id)
+            self._send_help(chat_id, ctx=ctx)
             return
 
         # text-input conversation flows
@@ -509,10 +587,15 @@ class CoreMixin:
         if st and self._handle_state(chat_id, msg, text):
             return
         # default: show menu
-        self._show_menu(chat_id, from_user)
+        self._show_menu(chat_id, from_user, ctx=ctx)
 
     def _handle_start(
-        self, chat_id: int, from_user: dict[str, Any], payload: str
+        self,
+        chat_id: int,
+        from_user: dict[str, Any],
+        payload: str,
+        *,
+        ctx: ScreenCtx | None = None,
     ) -> None:
         tg_id = from_user.get("id", 0)
         is_admin = self._is_admin("soroush" if tg_id < 0 else "telegram", abs(tg_id))
@@ -527,15 +610,16 @@ class CoreMixin:
             )
             if peer_name is None:
                 key = "link_used" if reason == "used" else "link_expired"
-                self.tg.send_message(chat_id, i18n.t(key))
+                kb = self.tg.keyboard([[self.tg.btn(i18n.t("join_btn"), _CB_JOIN_REQ)]])
+                self._screen(ctx, chat_id, i18n.t(key), reply_markup=kb)
                 return
-            self.tg.send_message(chat_id, i18n.t("link_bound", peer=peer_name))
-            self._show_menu(chat_id, from_user)
+            self._notice_or_toast(ctx, chat_id, i18n.t("link_bound", peer=peer_name))
+            self._show_menu(chat_id, from_user, ctx=ctx)
             return
         # no payload
         if is_admin:
             self._send_welcome(chat_id, i18n.t("welcome_admin"))
-            self._send_admin_menu(chat_id)
+            self._send_admin_menu(chat_id, ctx=ctx)
             return
         user = self.db.get_user(tg_id)
         if user:
@@ -543,7 +627,7 @@ class CoreMixin:
                 chat_id,
                 i18n.t("home_greeting", name=user.account_id),
             )
-            self._send_user_menu(chat_id, user)
+            self._send_user_menu(chat_id, user, ctx=ctx)
             return
         else:
             kb = self.tg.keyboard([[self.tg.btn(i18n.t("join_btn"), _CB_JOIN_REQ)]])
@@ -566,28 +650,31 @@ class CoreMixin:
                 log.warning("event=brand-logo-error fallback=text")
         self.tg.send_message(chat_id, text, reply_markup=reply_markup)
 
-    def _show_menu(self, chat_id: int, from_user: dict[str, Any]) -> None:
+    def _show_menu(
+        self, chat_id: int, from_user: dict[str, Any], *, ctx: ScreenCtx | None = None
+    ) -> None:
         tg_id = from_user.get("id", 0)
         if self._is_admin("soroush" if tg_id < 0 else "telegram", abs(tg_id)):
-            self._send_admin_menu(chat_id)
+            self._send_admin_menu(chat_id, ctx=ctx)
             return
         user = self.db.get_user(tg_id)
         if user:
-            self._send_user_menu(chat_id, user)
+            self._send_user_menu(chat_id, user, ctx=ctx)
         else:
             kb = self.tg.keyboard([[self.tg.btn(i18n.t("join_btn"), _CB_JOIN_REQ)]])
-            self.tg.send_message(
+            self._screen(
+                ctx,
                 chat_id,
                 i18n.t("welcome_unbound", admin=self._admin_contact_label(chat_id)),
                 reply_markup=kb,
             )
 
-    def _send_user_menu(self, chat_id: int, user) -> None:
-        self.tg.send_message(
-            chat_id, i18n.t("menu_hint"), reply_markup=self._user_menu_kb()
-        )
+    def _send_user_menu(
+        self, chat_id: int, user, *, ctx: ScreenCtx | None = None
+    ) -> None:
+        self._screen(ctx, chat_id, i18n.t("menu_hint"), reply_markup=self._user_menu_kb())
 
-    def _send_admin_menu(self, chat_id: int) -> None:
+    def _send_admin_menu(self, chat_id: int, *, ctx: ScreenCtx | None = None) -> None:
         rows: list = []
         user = self.db.get_user(chat_id)
         if user:
@@ -600,7 +687,7 @@ class CoreMixin:
             [self.tg.btn(i18n.t("admin_joins_btn"), _CB_ADMIN_JOINS)],
         ]
         kb = self.tg.keyboard(rows)
-        self.tg.send_message(chat_id, i18n.t("menu_admin"), reply_markup=kb)
+        self._screen(ctx, chat_id, i18n.t("menu_admin"), reply_markup=kb)
 
     def _support_handle(self) -> str:
         handle = (getattr(self.cfg, "telegram_support_handle", "") or "").strip()
@@ -618,17 +705,26 @@ class CoreMixin:
         # show numeric Telegram/Soroush admin IDs
         return "، ".join(timeutil.to_fa_digits(str(a)) for a in admin_ids[:3])
 
-    def _send_support(self, chat_id: int) -> None:
+    def _info_kb(self) -> dict[str, Any]:
+        return self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_BACK)]])
+
+    def _send_support(
+        self, chat_id: int, *, ctx: ScreenCtx | None = None
+    ) -> None:
         handle = self._support_handle()
-        if handle:
-            self.tg.send_message(chat_id, i18n.t("cmd_support", handle=handle))
-        else:
-            self.tg.send_message(chat_id, i18n.t("cmd_support_missing"))
+        text = (
+            i18n.t("cmd_support", handle=handle)
+            if handle
+            else i18n.t("cmd_support_missing")
+        )
+        self._screen(ctx, chat_id, text, reply_markup=self._info_kb())
 
-    def _send_help(self, chat_id: int) -> None:
-        self.tg.send_message(chat_id, i18n.t("cmd_help"))
+    def _send_help(self, chat_id: int, *, ctx: ScreenCtx | None = None) -> None:
+        self._screen(ctx, chat_id, i18n.t("cmd_help"), reply_markup=self._info_kb())
 
-    def _request_config(self, chat_id: int, user) -> None:
+    def _request_config(
+        self, chat_id: int, user, *, ctx: ScreenCtx | None = None
+    ) -> None:
         """Ask admins for another configuration of the user's account."""
         if not user:
             self.tg.send_message(
@@ -638,7 +734,7 @@ class CoreMixin:
             return
         uid = user.telegram_id
         if self.db.has_pending_config_request(uid, user.account_id):
-            self.tg.send_message(chat_id, i18n.t("config_request_pending"))
+            self._notice_or_toast(ctx, chat_id, i18n.t("toast_pending"))
             return
         try:
             request_id = self.db.add_config_request(
@@ -646,20 +742,33 @@ class CoreMixin:
             )
         except Exception:
             log.exception("event=config-request-save-error user=%s", uid)
-            self.tg.send_message(chat_id, i18n.t("join_busy"))
+            self._notice_or_toast(ctx, chat_id, i18n.t("toast_busy"))
             return
         self._notify_admins_config_request(
             uid, user.account_id, user.display_name, request_id
         )
-        self.tg.send_message(chat_id, i18n.t("config_request_sent"))
+        self._notice_or_toast(ctx, chat_id, i18n.t("toast_config_request_sent"))
 
     def _handle_callback(self, cq: dict[str, Any]) -> None:
+        msg = cq.get("message") or {}
+        ctx = ScreenCtx(
+            chat_id=(msg.get("chat") or {}).get("id", 0),
+            message_id=msg.get("message_id"),
+            callback_id=cq.get("id", ""),
+            tg=self.tg,
+        )
+        try:
+            self._route_callback(cq, ctx)
+        finally:
+            # Exactly one answerCallbackQuery per callback, with any toast
+            # text accumulated by the handler (capped in ScreenCtx).
+            ctx.tg.answer_callback(ctx.callback_id, ctx.ack_text())
+
+    def _route_callback(self, cq: dict[str, Any], ctx: ScreenCtx) -> None:
         data = cq.get("data") or ""
         msg = cq.get("message") or {}
-        chat_id = (msg.get("chat") or {}).get("id", 0)
+        chat_id = ctx.chat_id
         from_id = (cq.get("from") or {}).get("id", 0)
-        # always ack
-        self.tg.answer_callback(cq.get("id", ""), "")
         if not chat_id:
             return
         is_admin = self._is_admin(
@@ -670,18 +779,18 @@ class CoreMixin:
         # route
         if data == _CB_BACK:
             self._state.pop(chat_id, None)
-            self._show_menu(chat_id, cq.get("from", {}))
+            self._show_menu(chat_id, cq.get("from", {}), ctx=ctx)
             return
         if data in (_CB_CONFIGS, _CB_CONNECT):  # legacy "cnx" buttons
-            self._show_configs(chat_id, user)
+            self._show_configs(chat_id, user, ctx=ctx)
             return
         if data.startswith(_CB_CONFIG_SELECT):
             token = data[len(_CB_CONFIG_SELECT) :]
             peer = self._resolve_config_for_user(user, token)
             if peer:
-                self._show_config(chat_id, user, peer.name)
+                self._show_config(chat_id, user, peer.name, ctx=ctx)
             else:
-                self.tg.send_message(chat_id, i18n.t("config_missing"))
+                self._show_configs(chat_id, user, ctx=ctx)
             return
         if data.startswith(_CB_CONNECT_PEER):
             self._send_profile_config(chat_id, user, data[len(_CB_CONNECT_PEER) :])
@@ -694,52 +803,68 @@ class CoreMixin:
                 user, data[len(_CB_CONFIG_HISTORY) :]
             )
             if peer:
-                self._show_usage_history(chat_id, user, peer.name)
+                self._show_usage_history(chat_id, user, peer.name, ctx=ctx)
             else:
-                self.tg.send_message(chat_id, i18n.t("config_missing"))
+                self._show_configs(chat_id, user, ctx=ctx)
             return
         if data.startswith(_CB_CONFIG_REPORT):
             peer = self._resolve_config_for_user(user, data[len(_CB_CONFIG_REPORT) :])
             if peer:
-                self._show_config_report(chat_id, user, peer.name)
+                self._show_config_report(chat_id, user, peer.name, ctx=ctx)
             else:
-                self.tg.send_message(chat_id, i18n.t("config_missing"))
+                self._show_configs(chat_id, user, ctx=ctx)
             return
         if data == _CB_CONFIG_REQUEST:
-            self._request_config(chat_id, user)
+            self._request_config(chat_id, user, ctx=ctx)
             return
         if data == _CB_BILLING:
-            self._show_billing(chat_id, user)
+            self._show_billing(chat_id, user, ctx=ctx)
             return
         if data == _CB_USAGE_HISTORY:
-            self._show_usage_history(chat_id, user)
+            self._show_usage_history(chat_id, user, ctx=ctx)
             return
         if data == _CB_JOIN_REQ:
-            self._join_begin(chat_id, cq.get("from", {}))
+            self._join_begin(chat_id, cq.get("from", {}), ctx=ctx)
             return
         if data == _CB_ADMIN_JOINS and is_admin:
-            self._admin_joins_list(chat_id)
+            # A card's own back button also uses `a_joins`: refreshing from a
+            # card must not replace that card with the queue header.
+            card_codes = (
+                _CB_ADMIN_JOIN_OK,
+                _CB_ADMIN_JOIN_NO,
+                _CB_ADMIN_CONFIG_REQ_OK,
+                _CB_ADMIN_CONFIG_REQ_NO,
+            )
+            rows = (msg.get("reply_markup") or {}).get("inline_keyboard", [])
+            from_card = any(
+                str(b.get("callback_data", "")).startswith(card_codes)
+                for row in rows
+                for b in row
+            )
+            if from_card:
+                self._drop_card(ctx)
+            self._admin_joins_list(chat_id, ctx=None if from_card else ctx)
             return
         if data == _CB_PAY_PREV:
-            self._pay_confirm(chat_id, user)
+            self._pay_confirm(chat_id, user, ctx=ctx)
             return
 
         # admin routes
         if data == _CB_ADMIN and is_admin:
-            self._send_admin_menu(chat_id)
+            self._send_admin_menu(chat_id, ctx=ctx)
             return
         if data == _CB_ADMIN_ADD and is_admin:
             self._begin_add_user(chat_id)
             return
         if data == _CB_ADMIN_LIST and is_admin:
-            self._admin_list(chat_id)
+            self._admin_list(chat_id, ctx=ctx)
             return
 
         # admin: accounts and their configurations
         if data.startswith(_CB_ADMIN_OWNER) and is_admin:
             account = self._resolve_admin_account(data[len(_CB_ADMIN_OWNER) :])
             if account:
-                self._admin_owner_detail(chat_id, account)
+                self._admin_owner_detail(chat_id, account, ctx=ctx)
             else:
                 self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
             return
@@ -753,28 +878,28 @@ class CoreMixin:
         if data.startswith(_CB_ADMIN_CONFIG) and is_admin:
             peer = self._resolve_admin_peer_name(data[len(_CB_ADMIN_CONFIG) :])
             if peer:
-                self._admin_config_detail(chat_id, peer)
+                self._admin_config_detail(chat_id, peer, ctx=ctx)
             else:
                 self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_USAGE_HISTORY) and is_admin:
             peer = self._resolve_admin_peer_name(data[len(_CB_ADMIN_USAGE_HISTORY) :])
             if peer:
-                self._admin_usage_history(chat_id, peer)
+                self._admin_usage_history(chat_id, peer, ctx=ctx)
             else:
                 self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_LINK_OWNER) and is_admin:
             account = self._resolve_admin_account(data[len(_CB_ADMIN_LINK_OWNER) :])
             if account:
-                self._admin_link_issue(chat_id, account)
+                self._admin_link_issue(chat_id, account, ctx=ctx)
             else:
                 self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
             return
         if data.startswith(_CB_ADMIN_LINK_REVOKE) and is_admin:
             account = self._resolve_admin_account(data[len(_CB_ADMIN_LINK_REVOKE) :])
             if account:
-                self._admin_link_revoke(chat_id, account)
+                self._admin_link_revoke(chat_id, account, ctx=ctx)
             else:
                 self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
             return
@@ -788,26 +913,30 @@ class CoreMixin:
         if data.startswith(_CB_ADMIN_BLOCK_OWNER) and is_admin:
             peer = self._resolve_admin_peer_name(data[len(_CB_ADMIN_BLOCK_OWNER) :])
             if peer:
-                self._admin_block_toggle(chat_id, peer)
+                self._admin_block_toggle(chat_id, peer, ctx=ctx)
             else:
                 self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
             return
         if data.startswith(_CB_ADMIN_JOIN_OK) and is_admin:
             try:
-                self._admin_join_begin(chat_id, int(data[len(_CB_ADMIN_JOIN_OK) :]))
+                self._admin_join_begin(
+                    chat_id, int(data[len(_CB_ADMIN_JOIN_OK) :]), ctx=ctx
+                )
             except ValueError:
                 pass
             return
         if data.startswith(_CB_ADMIN_JOIN_NO) and is_admin:
             try:
-                self._admin_join_reject(chat_id, int(data[len(_CB_ADMIN_JOIN_NO):]))
+                self._admin_join_reject(
+                    chat_id, int(data[len(_CB_ADMIN_JOIN_NO) :]), ctx=ctx
+                )
             except ValueError:
                 pass
             return
         if data.startswith(_CB_ADMIN_CONFIG_REQ_OK) and is_admin:
             try:
                 self._admin_config_req_begin(
-                    chat_id, int(data[len(_CB_ADMIN_CONFIG_REQ_OK) :])
+                    chat_id, int(data[len(_CB_ADMIN_CONFIG_REQ_OK) :]), ctx=ctx
                 )
             except ValueError:
                 pass
@@ -815,7 +944,7 @@ class CoreMixin:
         if data.startswith(_CB_ADMIN_CONFIG_REQ_NO) and is_admin:
             try:
                 self._admin_config_req_reject(
-                    chat_id, int(data[len(_CB_ADMIN_CONFIG_REQ_NO) :])
+                    chat_id, int(data[len(_CB_ADMIN_CONFIG_REQ_NO) :]), ctx=ctx
                 )
             except ValueError:
                 pass

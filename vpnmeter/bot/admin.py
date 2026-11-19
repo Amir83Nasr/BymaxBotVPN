@@ -26,6 +26,7 @@ from .callbacks import (
     _CB_BACK,
     State,
 )
+from .context import ScreenCtx
 
 
 class AdminMixin:
@@ -77,16 +78,25 @@ class AdminMixin:
         return build_link(username, token)
 
     def _send_link_bundle(
-        self, chat_id: int, peer_name: str, nav_rows: list
+        self,
+        chat_id: int,
+        peer_name: str,
+        nav_rows: list,
+        *,
+        ctx: ScreenCtx | None = None,
     ) -> bool:
         """Send the customer-ready invite text (single message)."""
         link = self._issue_link(chat_id, peer_name)
         account_id = self.db.get_owner_id_for_peer(peer_name) or peer_name
         if link is None:
-            self.tg.send_message(
+            rows = nav_rows or [
+                [self.tg.btn(i18n.t("back"), _CB_ADMIN)]
+            ]
+            self._screen(
+                ctx,
                 chat_id,
                 i18n.t("admin_link_unavailable"),
-                reply_markup=self.tg.keyboard(nav_rows) if nav_rows else None,
+                reply_markup=self.tg.keyboard(rows),
             )
             return False
         ttl = self._ttl_label()
@@ -113,7 +123,8 @@ class AdminMixin:
                     ttl=ttl,
                 )
             )
-            self.tg.send_message(
+            self._screen(
+                ctx,
                 chat_id,
                 text,
                 parse_mode="HTML",
@@ -129,14 +140,17 @@ class AdminMixin:
                     ttl=ttl,
                 )
             )
-            self.tg.send_message(
+            self._screen(
+                ctx,
                 chat_id,
                 text,
                 reply_markup=self.tg.keyboard(rows),
             )
         return True
 
-    def _admin_link_revoke(self, chat_id: int, account_id: str) -> None:
+    def _admin_link_revoke(
+        self, chat_id: int, account_id: str, *, ctx: ScreenCtx | None = None
+    ) -> None:
         removed = self.db.revoke_ephemeral_for_owner(account_id)
         text = (
             i18n.t("admin_link_revoked")
@@ -157,7 +171,7 @@ class AdminMixin:
                 )
             ],
         ]
-        self.tg.send_message(chat_id, text, reply_markup=self.tg.keyboard(nav_rows))
+        self._screen(ctx, chat_id, text, reply_markup=self.tg.keyboard(nav_rows))
 
     def _admin_ids_for(self, uid: int) -> list[int]:
         if uid < 0:
@@ -232,10 +246,11 @@ class AdminMixin:
                 continue
 
     # ── ACCOUNTS (parent entity) ─────────────────────────────
-    def _admin_list(self, chat_id: int) -> None:
+    def _admin_list(self, chat_id: int, *, ctx: ScreenCtx | None = None) -> None:
         accounts = self.db.list_owner_ids()
         if not accounts:
-            self.tg.send_message(chat_id, i18n.t("admin_no_users"))
+            kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN)]])
+            self._screen(ctx, chat_id, i18n.t("admin_no_users"), reply_markup=kb)
             return
         period = timeutil.current_period()
         scored = []
@@ -253,16 +268,20 @@ class AdminMixin:
             label = f"{icon} {account} ({count})"
             rows.append([self.tg.btn(label, self._admin_cb(_CB_ADMIN_OWNER, account))])
         rows.append([self.tg.btn(i18n.t("back"), _CB_ADMIN)])
-        self.tg.send_message(
+        self._screen(
+            ctx,
             chat_id,
             i18n.t("admin_list_users"),
             reply_markup=self.tg.keyboard(rows),
         )
 
-    def _admin_owner_detail(self, chat_id: int, account_id: str) -> None:
+    def _admin_owner_detail(
+        self, chat_id: int, account_id: str, *, ctx: ScreenCtx | None = None
+    ) -> None:
         configs = self.db.list_peers_for_owner(account_id)
         if not configs:
-            self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
+            kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)]])
+            self._screen(ctx, chat_id, i18n.t("admin_account_not_found"), reply_markup=kb)
             return
         debt = self._owner_debt_breakdown(account_id)
         lines = [
@@ -296,15 +315,21 @@ class AdminMixin:
             ],
             [self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)],
         ]
-        self.tg.send_message(
-            chat_id, i18n.with_header("\n".join(lines)), reply_markup=self.tg.keyboard(rows)
+        self._screen(
+            ctx,
+            chat_id,
+            i18n.with_header("\n".join(lines)),
+            reply_markup=self.tg.keyboard(rows),
         )
 
     # ── CONFIGURATIONS (child entity) ────────────────────────
-    def _admin_config_detail(self, chat_id: int, peer_name: str) -> None:
+    def _admin_config_detail(
+        self, chat_id: int, peer_name: str, *, ctx: ScreenCtx | None = None
+    ) -> None:
         peer = self.db.get_peer(peer_name)
         if peer is None:
-            self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
+            kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)]])
+            self._screen(ctx, chat_id, i18n.t("admin_user_not_found"), reply_markup=kb)
             return
         period = timeutil.current_period()
         _rx, _tx, cap_gb = self.db.get_peer_month_total(peer_name, period)
@@ -385,14 +410,15 @@ class AdminMixin:
                 ],
             ]
         )
-        self.tg.send_message(
-            chat_id, i18n.with_header("\n".join(lines)), reply_markup=kb
-        )
+        self._screen(ctx, chat_id, i18n.with_header("\n".join(lines)), reply_markup=kb)
 
-    def _admin_link_issue(self, chat_id: int, account_id: str) -> None:
+    def _admin_link_issue(
+        self, chat_id: int, account_id: str, *, ctx: ScreenCtx | None = None
+    ) -> None:
         peer_name = self.db.representative_peer_for_owner(account_id)
         if peer_name is None:
-            self.tg.send_message(chat_id, i18n.t("admin_account_not_found"))
+            kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)]])
+            self._screen(ctx, chat_id, i18n.t("admin_account_not_found"), reply_markup=kb)
             return
         nav_rows = [
             [
@@ -402,7 +428,7 @@ class AdminMixin:
                 )
             ],
         ]
-        self._send_link_bundle(chat_id, peer_name, nav_rows)
+        self._send_link_bundle(chat_id, peer_name, nav_rows, ctx=ctx)
 
     def _admin_cap_set(self, chat_id: int, peer_name: str) -> None:
         self._state[chat_id] = {"state": State.ADMIN_CAP_VALUE, "peer": peer_name}
@@ -412,7 +438,9 @@ class AdminMixin:
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
 
-    def _admin_block_toggle(self, chat_id: int, peer_name: str) -> None:
+    def _admin_block_toggle(
+        self, chat_id: int, peer_name: str, *, ctx: ScreenCtx | None = None
+    ) -> None:
         peer = self.db.get_peer(peer_name)
         if peer is None:
             self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
@@ -421,28 +449,39 @@ class AdminMixin:
             if peer.disabled:
                 self.pivpn.enable(peer.name)
                 self.db.set_peer_blocked(peer.name, False, "")
-                self.tg.send_message(chat_id, i18n.t("admin_unblocked"))
+                self._notice_or_toast(ctx, chat_id, i18n.t("toast_admin_unblocked"))
             else:
                 self.pivpn.disable(peer.name)
                 self.db.set_peer_blocked(peer.name, True, "admin")
-                self.tg.send_message(chat_id, i18n.t("admin_blocked_manual"))
-            self._admin_config_detail(chat_id, peer_name)
+                self._notice_or_toast(ctx, chat_id, i18n.t("toast_admin_blocked"))
+            self._admin_config_detail(chat_id, peer_name, ctx=ctx)
         except PivpnError as e:
             self.tg.send_message(chat_id, f"{e}")
 
-    def _admin_usage_history(self, chat_id: int, peer_name: str) -> None:
+    def _admin_usage_history(
+        self, chat_id: int, peer_name: str, *, ctx: ScreenCtx | None = None
+    ) -> None:
         peer = self.db.get_peer(peer_name)
         if peer is None:
-            self.tg.send_message(chat_id, i18n.t("admin_user_not_found"))
+            kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN_LIST)]])
+            self._screen(ctx, chat_id, i18n.t("admin_user_not_found"), reply_markup=kb)
             return
         lines = [
             i18n.t("config_history_title", name=peer.display_name),
             "",
             *self._usage_history_lines(peer_name),
         ]
-        self.tg.send_message(chat_id, i18n.with_header("\n".join(lines)))
+        rows = [
+            [self.tg.btn(i18n.t("back"), self._admin_cb(_CB_ADMIN_CONFIG, peer_name))]
+        ]
+        self._screen(
+            ctx,
+            chat_id,
+            i18n.with_header("\n".join(lines)),
+            reply_markup=self.tg.keyboard(rows),
+        )
 
-    def _admin_joins_list(self, chat_id: int) -> None:
+    def _admin_joins_list(self, chat_id: int, *, ctx: ScreenCtx | None = None) -> None:
         """Show pending join and configuration requests in one chronological queue."""
         by_type = {
             "join": self.db.list_pending_joins(),
@@ -450,7 +489,8 @@ class AdminMixin:
         }
         total = sum(len(requests) for requests in by_type.values())
         if not total:
-            self.tg.send_message(chat_id, i18n.t("join_admin_empty"))
+            kb = self.tg.keyboard([[self.tg.btn(i18n.t("back"), _CB_ADMIN)]])
+            self._screen(ctx, chat_id, i18n.t("join_admin_empty"), reply_markup=kb)
             return
         # Reserve room for both kinds so a long join queue cannot hide config requests.
         chosen: list[tuple[int, str, dict]] = [
@@ -467,7 +507,9 @@ class AdminMixin:
             leftovers.sort(key=lambda item: item[0])
             chosen.extend(leftovers[: 10 - len(chosen)])
         chosen.sort(key=lambda item: item[0])
-        self.tg.send_message(chat_id, i18n.t("join_admin_title", n=str(total)))
+        # Cards stay separate messages: editing this header from a card's own
+        # back button would destroy that card (the router passes no ctx there).
+        self._screen(ctx, chat_id, i18n.t("join_admin_title", n=str(total)))
         for _, kind, req in chosen:
             rows = (
                 [[self.tg.btn(i18n.t("back"), _CB_ADMIN_JOINS)]]
@@ -510,26 +552,35 @@ class AdminMixin:
                 )
             self.tg.send_message(chat_id, text, reply_markup=self.tg.keyboard(rows))
 
-    def _admin_config_req_begin(self, chat_id: int, request_id: int) -> None:
+    def _admin_config_req_begin(
+        self, chat_id: int, request_id: int, *, ctx: ScreenCtx | None = None
+    ) -> None:
         req = self.db.get_config_request(request_id)
+        self._drop_card(ctx)
         if req is None or req["status"] != "pending":
-            self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
+            self._notice_or_toast(ctx, chat_id, i18n.t("toast_admin_request_gone"))
             return
         self._begin_add_config(chat_id, req["account_id"], request_id=request_id)
 
-    def _admin_config_req_reject(self, chat_id: int, request_id: int) -> None:
+    def _admin_config_req_reject(
+        self, chat_id: int, request_id: int, *, ctx: ScreenCtx | None = None
+    ) -> None:
         req = self.db.get_config_request(request_id)
+        self._drop_card(ctx)
         if req is None or req["status"] != "pending":
-            self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
+            self._notice_or_toast(ctx, chat_id, i18n.t("toast_admin_request_gone"))
             return
         self.db.set_config_request_status(request_id, "rejected")
         self._notify(req["telegram_id"], i18n.t("config_request_rejected"))
-        self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))
+        self._notice_or_toast(ctx, chat_id, i18n.t("toast_admin_rejected"))
 
-    def _admin_join_begin(self, chat_id: int, uid: int) -> None:
+    def _admin_join_begin(
+        self, chat_id: int, uid: int, *, ctx: ScreenCtx | None = None
+    ) -> None:
         req = self.db.get_join_request(uid)
+        self._drop_card(ctx)
         if req is None or req["status"] != "pending":
-            self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
+            self._notice_or_toast(ctx, chat_id, i18n.t("toast_admin_request_gone"))
             return
         suggested = req["want_name"]
         self._state[chat_id] = {
@@ -544,11 +595,14 @@ class AdminMixin:
             reply_markup=self.tg.keyboard([[self.tg.btn(i18n.t("cancel"), _CB_BACK)]]),
         )
 
-    def _admin_join_reject(self, chat_id: int, uid: int) -> None:
+    def _admin_join_reject(
+        self, chat_id: int, uid: int, *, ctx: ScreenCtx | None = None
+    ) -> None:
         req = self.db.get_join_request(uid)
+        self._drop_card(ctx)
         if req is None or req["status"] != "pending":
-            self.tg.send_message(chat_id, i18n.t("join_admin_gone"))
+            self._notice_or_toast(ctx, chat_id, i18n.t("toast_admin_request_gone"))
             return
         self.db.set_join_status(uid, "rejected")
         self._notify(uid, i18n.t("join_rejected"))
-        self.tg.send_message(chat_id, i18n.t("join_admin_rejected"))
+        self._notice_or_toast(ctx, chat_id, i18n.t("toast_admin_rejected"))

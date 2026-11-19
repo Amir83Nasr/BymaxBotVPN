@@ -59,3 +59,111 @@ def test_get_updates_backs_off_and_resets(monkeypatch):
     assert client.get_updates() == []
     assert client._error_streak == 0
     assert len(delays) == 2
+
+
+def test_edit_message_text_payload(monkeypatch):
+    client = tg.Telegram("123:abc")
+    calls: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        client,
+        "_call",
+        lambda method, payload=None, **kw: calls.append((method, payload)) or {},
+    )
+    kb = {"inline_keyboard": []}
+    client.edit_message_text(
+        100, 77, "menu", reply_markup=kb, parse_mode="HTML"
+    )
+    assert calls == [
+        (
+            "editMessageText",
+            {
+                "chat_id": 100,
+                "message_id": 77,
+                "text": "menu",
+                "parse_mode": "HTML",
+                "reply_markup": kb,
+            },
+        )
+    ]
+
+
+def test_show_screen_edits_keyboard_only_when_text_is_unchanged(monkeypatch):
+    client = tg.Telegram("123:abc")
+    methods: list[str] = []
+    monkeypatch.setattr(
+        client, "_call", lambda method, payload=None, **kw: methods.append(method) or {}
+    )
+    client.show_screen(100, 77, "menu", current_text="menu")
+    assert methods == ["editMessageReplyMarkup"]
+
+
+def test_show_screen_clears_keyboard_and_falls_back_on_edit_error(monkeypatch):
+    client = tg.Telegram("123:abc")
+    calls: list[tuple[str, dict]] = []
+
+    def call(method, payload=None, **kw):
+        calls.append((method, payload))
+        if method == "editMessageText":
+            raise TelegramError("message can't be edited", status_code=400)
+        return {}
+
+    monkeypatch.setattr(client, "_call", call)
+    client.show_screen(100, 77, "menu")
+    assert [name for name, _ in calls] == ["editMessageText", "sendMessage"]
+    assert calls[0][1]["reply_markup"] == {"inline_keyboard": []}
+    assert "reply_markup" not in calls[1][1]
+
+
+def test_show_screen_treats_not_modified_as_success(monkeypatch):
+    client = tg.Telegram("123:abc")
+    calls: list[str] = []
+
+    def call(method, payload=None, **kw):
+        calls.append(method)
+        if method == "editMessageText":
+            raise TelegramError("Bad Request: message is not modified", status_code=400)
+        return {}
+
+    monkeypatch.setattr(client, "_call", call)
+    client.show_screen(100, 77, "menu")
+    assert calls == ["editMessageText"]
+
+
+def test_soroush_edit_uses_positive_chat_id(monkeypatch):
+    client = Soroush("456:def")
+    payloads: list[dict] = []
+    monkeypatch.setattr(
+        client, "_call", lambda method, payload=None, **kw: payloads.append(payload) or {}
+    )
+    client.edit_message_text(-100, 77, "menu")
+    client.edit_message_reply_markup(-100, 77, {"inline_keyboard": []})
+    assert payloads[0]["chat_id"] == 100
+    assert payloads[1]["chat_id"] == 100
+
+
+def test_delete_message_payload_and_failure(monkeypatch):
+    client = tg.Telegram("123:abc")
+    calls: list[tuple[str, dict]] = []
+    monkeypatch.setattr(
+        client,
+        "_call",
+        lambda method, payload=None, **kw: calls.append((method, payload)) or {},
+    )
+    assert client.delete_message(100, 77) is True
+    assert calls == [("deleteMessage", {"chat_id": 100, "message_id": 77})]
+
+    def fail(method, payload=None, **kw):
+        raise TelegramError("message not found", status_code=400)
+
+    monkeypatch.setattr(client, "_call", fail)
+    assert client.delete_message(100, 77) is False
+
+
+def test_soroush_delete_uses_positive_chat_id(monkeypatch):
+    client = Soroush("456:def")
+    payloads: list[dict] = []
+    monkeypatch.setattr(
+        client, "_call", lambda method, payload=None, **kw: payloads.append(payload) or {}
+    )
+    client.delete_message(-100, 77)
+    assert payloads[0]["chat_id"] == 100

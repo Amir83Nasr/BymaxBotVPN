@@ -30,6 +30,7 @@ and counters. `PLATFORM=telegram|soroush` runs either side as its own process
 | `vpnmeter/bot/flows.py` | text-input state machine (`State`), add-account/add-config flows |
 | `vpnmeter/bot/helpers.py` | per-config and account billing math, peer sync, offset IO |
 | `vpnmeter/bot/callbacks.py` | callback prefixes (64-byte limit), `State` |
+| `vpnmeter/bot/context.py` | per-callback `ScreenCtx` (edit target, toast, ack) |
 | `vpnmeter/config.py` | frozen `Config` from env, safe defaults |
 | `vpnmeter/db.py` | thread-safe SQLite wrapper (`RLock`, one connection, WAL) |
 | `vpnmeter/pivpn.py` | audited subprocess wrapper, pure parsers |
@@ -44,6 +45,7 @@ No layer bypass: bot code never calls `subprocess` directly, only `Pivpn`. All m
 ## Data flow
 
 1. Telegram update → `CoreMixin._dispatch` → `/start` (or callback) → mixin handler. User menu has two actions: Configurations and Account; the support handle is shown in the account home. The Configurations section lists every config of the account, lets the user open one directly (no selected-config marker), and scopes file, QR, and history actions to that config. Opening a config shows its own usage report inline; the Account section shows account-wide totals.
+   Callbacks carry a `ScreenCtx` (`bot/context.py`) built from `callback_query.message`: menu renderers use `CoreMixin._screen()` to call `Telegram.show_screen()`, which edits that message in place (clearing the keyboard when needed) and falls back to a fresh `sendMessage` when the message cannot be edited. `_screen()` records the chat's current screen id in memory; slash commands build a non-callback `ScreenCtx` from it so `/menu`, `/config`, `/account`, `/help` and `/support` reuse the same message instead of stacking new ones. When an edit fails and a replacement is sent, the superseded bot message is deleted. Short one-tap results use `_notice_or_toast()` and a single deferred `answerCallbackQuery`. `/start` welcomes, file/QR deliveries, notices, prompts and cross-chat notifications stay fresh. Admin queue cards stay separate messages; handled cards (and a card's back button) are deleted, and that back button refreshes the queue freshly rather than overwriting a card.
 2. Meter tick → `Pivpn.wg_show()` (`wg show all dump`) → join live counters to `peers` by `public_key` → `_safe_delta` per peer → `record_usage_point` + `add_month_delta(period)`.
 3. `_maybe_rollover`: any `months` row with `period < current` and `finalized=0` gets `finalize_period`.
 4. Enforcement (`maybe_block_over_cap`, only if `ENFORCE_PAY_BEFORE_USE=1`): per configuration, block on cap breach, else on lifetime unpaid. Block = `pivpn -off` + `set_peer_blocked(reason)`. When an account settles, `_unblock_if_settled` clears `unpaid`/`cap` reasons on all of its configurations, never `admin`.
@@ -99,7 +101,9 @@ On a schema v2 database, the v3 migration restores grouping: `owner_id` is re-de
 swapping only the base URL (`api.splus.ir`) — one poll thread per platform,
 one shared dispatch (`CoreMixin._dispatch_on` swaps `self.tg` per update).
 Soroush ids are stored negative (`_namespaced`), so one `users` row works on
-either platform. Invite = `https://splus.ir/<bot>` + `/start <token>` text
+either platform. The edit and delete methods also convert ids with `abs()` at
+the send boundary; if Soroush rejects an edit, `show_screen()` falls back to a
+fresh message. Invite = `https://splus.ir/<bot>` + `/start <token>` text
 (`links.build_soroush_invite`) — no deep-link payload exists.
 
 Split deployment: `PLATFORM=telegram` and `PLATFORM=soroush` processes share
