@@ -40,7 +40,10 @@
   message; when an edit fails the superseded message is deleted. Short one-tap
   results appear as callback toasts. Files, QR images, `/start` welcomes and
   monthly notices stay as separate messages, and edits fall back to a new
-  message if the platform cannot edit the original.
+  message if the platform cannot edit the original. After any standalone
+  message (config file, QR, prompts, creation results, notices), the menu is
+  re-posted as the last chat message and its previous copy is deleted, so it
+  no longer drifts upward while the other messages remain in the chat.
 - **Tidier navigation:** history, billing, help, support and empty-state screens
   keep a working back button; expired invite links offer the join button again.
   Handled admin request cards are removed instead of leaving stale buttons.

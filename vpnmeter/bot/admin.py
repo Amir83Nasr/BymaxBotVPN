@@ -97,6 +97,7 @@ class AdminMixin:
                 chat_id,
                 i18n.t("admin_link_unavailable"),
                 reply_markup=self.tg.keyboard(rows),
+                track=ctx is not None,
             )
             return False
         ttl = self._ttl_label()
@@ -129,6 +130,7 @@ class AdminMixin:
                 text,
                 parse_mode="HTML",
                 reply_markup=self.tg.keyboard(rows),
+                track=ctx is not None,
             )
         else:
             text = i18n.with_header(
@@ -145,6 +147,7 @@ class AdminMixin:
                 chat_id,
                 text,
                 reply_markup=self.tg.keyboard(rows),
+                track=ctx is not None,
             )
         return True
 
@@ -549,6 +552,7 @@ class AdminMixin:
                     "config_request_admin_row", account=req["account_id"]
                 )
             self.tg.send_message(chat_id, text, reply_markup=self.tg.keyboard(rows))
+        self._mark_screen_group(chat_id)
 
     def _admin_config_req_begin(
         self, chat_id: int, request_id: int, *, ctx: ScreenCtx | None = None

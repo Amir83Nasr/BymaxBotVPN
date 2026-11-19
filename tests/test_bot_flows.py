@@ -48,14 +48,22 @@ class _TG:
         self.acks: list[tuple[str, str]] = []
         self.deleted: list[tuple[int, int]] = []
         self.edit_error: str | None = None
+        self.sent_ids: dict[int, int] = {}
         self._next_id = 1000
+
+    def _record(self, chat_id, result):
+        self.sent_ids[abs(chat_id)] = result["message_id"]
+        return result
+
+    def _next_message(self):
+        self._next_id += 1
+        return {"message_id": self._next_id}
 
     def send_message(self, chat_id, text, **kw):
         self.messages.append((chat_id, text))
         self.last_markup = kw.get("reply_markup")
         self.markups.append(self.last_markup)
-        self._next_id += 1
-        return {"message_id": self._next_id}
+        return self._record(chat_id, self._next_message())
 
     def delete_message(self, chat_id, message_id):
         self.deleted.append((chat_id, message_id))
@@ -65,12 +73,12 @@ class _TG:
         self.documents.append((chat_id, filename))
         self.document_captions.append(kw.get("caption", ""))
         self.document_markups.append(kw.get("reply_markup"))
-        return {}
+        return self._record(chat_id, self._next_message())
 
     def send_photo(self, chat_id, data, **k):
         self.photos.append((chat_id, k.get("caption", "")))
         self.last_markup = k.get("reply_markup")
-        return {}
+        return self._record(chat_id, self._next_message())
 
     def answer_callback(self, callback_id="", text="", **k):
         self.acks.append((callback_id, text))
@@ -1034,7 +1042,8 @@ def test_admin_queue_card_back_refreshes_fresh_instead_of_editing_the_card():
     bot._handle_callback(card)
     assert len(bot.tg.edits) == 1  # no card was replaced by the header
     assert len(bot.tg.messages) == fresh + 2  # fresh header + the card
-    assert bot.tg.deleted == [(1, 90)]  # the clicked card is gone
+    # The clicked card and the header it replaced are both gone.
+    assert bot.tg.deleted == [(1, 90), (1, 77)]
 
 
 def test_commands_and_help_reuse_one_message():

@@ -61,6 +61,9 @@ class Telegram:
         self._session = requests.Session()
         self._last_error = 0.0
         self._error_streak = 0
+        # Last outgoing message id per chat; lets the bot detect that a fresh
+        # message displaced its tracked menu screen.
+        self.sent_ids: dict[int, int] = {}
 
     # ── LOW-LEVEL ─────────────────────────────────────────────
     def _call(
@@ -145,6 +148,12 @@ class Telegram:
             log.debug("event=answer-callback-error err=%s", e)
 
     # ── SENDING ───────────────────────────────────────────────
+    def _record_sent(self, chat_id: int, result: dict[str, Any]) -> dict[str, Any]:
+        message_id = result.get("message_id")
+        if isinstance(message_id, int):
+            self.sent_ids[abs(chat_id)] = message_id
+        return result
+
     def send_message(
         self,
         chat_id: int,
@@ -163,7 +172,9 @@ class Telegram:
             payload["parse_mode"] = parse_mode
         if reply_markup:
             payload["reply_markup"] = reply_markup
-        return self._call("sendMessage", payload, timeout=self._connect_timeout)
+        return self._record_sent(
+            chat_id, self._call("sendMessage", payload, timeout=self._connect_timeout)
+        )
 
     def send_document(
         self,
@@ -196,7 +207,7 @@ class Telegram:
             raise TelegramError(f"bad json: {exc}") from exc
         if not data.get("ok"):
             raise TelegramError(f"api error: {data.get('description')}")
-        return data["result"]
+        return self._record_sent(chat_id, data["result"])
 
     def send_photo(
         self,
@@ -228,7 +239,7 @@ class Telegram:
             raise TelegramError(f"bad json: {exc}") from exc
         if not data.get("ok"):
             raise TelegramError(f"api error: {data.get('description')}")
-        return data["result"]
+        return self._record_sent(chat_id, data["result"])
 
     # ── EDITING / REPLACING MESSAGES ──────────────────────────
     def edit_message_text(

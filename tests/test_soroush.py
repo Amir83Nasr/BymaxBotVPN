@@ -43,10 +43,20 @@ def _cfg(db_path: str) -> Config:
 class _TG:
     def __init__(self) -> None:
         self.messages: list[tuple[int, str]] = []
+        self.sent_ids: dict[int, int] = {}
+        self.deleted: list[tuple[int, int]] = []
+        self._next_id = 1000
 
     def send_message(self, chat_id, text, **kw):
         self.messages.append((chat_id, text))
-        return {}
+        self._next_id += 1
+        result = {"message_id": self._next_id}
+        self.sent_ids[abs(chat_id)] = self._next_id
+        return result
+
+    def delete_message(self, chat_id, message_id):
+        self.deleted.append((chat_id, message_id))
+        return True
 
     def answer_callback(self, *a, **k):
         return {}

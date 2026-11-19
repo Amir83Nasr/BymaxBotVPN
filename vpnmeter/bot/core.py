@@ -154,12 +154,13 @@ class CoreMixin:
             self._load_offset_from(cfg.soroush_state_path) if self.soroush else 0
         )
         self._soroush_username = ""
-        self._send_lock = threading.Lock()
+        self._send_lock = threading.RLock()
         self.meter = Meter(self.db, self.pivpn)
         self._state: dict[int, dict[str, Any]] = {}
-        # Last rendered screen per chat: (transport, message_id, text). Used so
-        # slash commands edit the current screen instead of stacking messages.
-        self._screens: dict[int, tuple[Any, int, str]] = {}
+        # Last rendered screen per chat: (transport, message_id, text, keyboard,
+        # parse_mode). Used so slash commands edit the current screen instead of
+        # stacking messages, and so a fresh message can move the menu back down.
+        self._screens: dict[int, tuple[Any, int, str, Any, str]] = {}
         self._offset_path = cfg.telegram_state_path
         self._offset = self._load_offset()
         self._bot_username = ""
@@ -220,6 +221,63 @@ class CoreMixin:
             is_callback=False,
         )
 
+    def _resurface_menus(self) -> None:
+        """Move tracked menus back to the bottom after fresh chat messages.
+
+        Files, QR images, prompts and notices are sent as standalone messages,
+        which leaves the in-place menu stranded higher up in the chat. Re-post
+        the cached screen as the last message and remove the old copy. Screens
+        whose last send *is* the menu need no work.
+        """
+        with self._send_lock:
+            for chat_id, state in list(self._screens.items()):
+                transport, menu_id, text, keyboard, parse_mode = state
+                last_sent = transport.sent_ids.get(abs(chat_id))
+                if last_sent is None or last_sent == menu_id:
+                    continue
+                try:
+                    result = transport.send_message(
+                        chat_id, text, reply_markup=keyboard, parse_mode=parse_mode
+                    )
+                except TelegramError as exc:
+                    log.warning(
+                        "event=menu-resurface-error chat=%s err=%s", chat_id, exc
+                    )
+                    continue
+                new_id = self._message_id(result)
+                if new_id is None:
+                    continue
+                if not transport.delete_message(chat_id, menu_id):
+                    # Telegram refuses to delete old messages; at least make
+                    # the stale copy's buttons inert.
+                    try:
+                        transport.edit_message_reply_markup(
+                            chat_id, menu_id, transport.keyboard([])
+                        )
+                    except TelegramError:
+                        log.debug(
+                            "event=stale-menu-keyboard-error chat=%s msg=%s",
+                            chat_id,
+                            menu_id,
+                        )
+                self._screens[chat_id] = (
+                    transport,
+                    new_id,
+                    text,
+                    keyboard,
+                    parse_mode,
+                )
+
+    def _mark_screen_group(self, chat_id: int) -> None:
+        """Treat trailing sends as part of the screen (e.g. admin queue cards).
+
+        Without this, the final card would look like a message that displaced
+        the menu and the menu header would be re-posted below its own cards.
+        """
+        state = self._screens.get(chat_id)
+        if state is not None:
+            state[0].sent_ids[abs(chat_id)] = state[1]
+
     def _screen(
         self,
         ctx: ScreenCtx | None,
@@ -228,14 +286,18 @@ class CoreMixin:
         *,
         reply_markup: dict | None = None,
         parse_mode: str = "",
+        track: bool = True,
     ) -> dict[str, Any]:
         """Render a screen: edit the target message, or send a fresh one.
 
         ``ctx=None`` is an explicit fresh send (flows, forced queue refresh).
         Commands pass a non-callback ctx carrying the chat's last screen id.
+        ``track=False`` sends a standalone message that must not become the
+        chat's tracked menu (e.g. the invite-link bundle).
         """
         transport = ctx.tg if ctx is not None else self.tg
         target = ctx.message_id if ctx is not None else None
+        keyboard = reply_markup if reply_markup is not None else transport.keyboard([])
         if target is not None:
             result = transport.show_screen(
                 chat_id,
@@ -247,17 +309,38 @@ class CoreMixin:
             )
             if ctx is not None:
                 ctx.last_text = text
+            # A "not modified" edit returns no id, but the keyboard may have
+            # changed; keep tracking the same id with the new payload.
+            message_id = self._message_id(result) or target
         else:
             result = self.tg.send_message(
                 chat_id, text, reply_markup=reply_markup, parse_mode=parse_mode
             )
-        message_id = self._message_id(result)
-        if message_id is not None:
+            message_id = self._message_id(result)
+        if message_id is not None and target is not None and message_id != target:
             # show_screen fell back to a fresh send: remove the superseded
             # screen so the chat does not accumulate dead keyboards.
-            if target is not None and message_id != target:
-                transport.delete_message(chat_id, target)
-            self._screens[chat_id] = (transport, message_id, text)
+            transport.delete_message(chat_id, target)
+        old = self._screens.get(chat_id)
+        if (
+            track
+            and message_id is not None
+            and old is not None
+            and old[0] is transport
+            and old[1] not in (target, message_id)
+        ):
+            # The screen moved to a different message — a callback from a
+            # standalone prompt, or a forced fresh render. Drop the previous
+            # menu so the chat never keeps two tracked copies.
+            transport.delete_message(chat_id, old[1])
+        if track and message_id is not None:
+            self._screens[chat_id] = (
+                transport,
+                message_id,
+                text,
+                keyboard,
+                parse_mode,
+            )
         return result
 
     def _notice_or_toast(
@@ -462,6 +545,8 @@ class CoreMixin:
                 self._maybe_prune_usage()
                 # once-per-period monthly billing notice
                 self._maybe_send_monthly_notices()
+                # notices are standalone messages: restore the menu position
+                self._resurface_menus()
                 # nightly cleanup of expired ephemeral links
                 self.db.cleanup_expired_ephemeral()
             except Exception:
@@ -550,6 +635,8 @@ class CoreMixin:
             log.warning("event=dispatch-tg-error err=%s", e)
         except Exception:
             log.exception("event=dispatch-error")
+        finally:
+            self._resurface_menus()
 
     def _handle_message(self, msg: dict[str, Any]) -> None:
         chat_id = msg["chat"]["id"]
