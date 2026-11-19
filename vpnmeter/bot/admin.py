@@ -284,15 +284,17 @@ class AdminMixin:
             self._screen(ctx, chat_id, i18n.t("admin_account_not_found"), reply_markup=kb)
             return
         debt = self._owner_debt_breakdown(account_id)
+        due_line = (
+            i18n.t("billing_current_due", amount=timeutil.format_toman_fa(debt["due"]))
+            if debt["due"] > 0
+            else i18n.t("billing_settled")
+        )
         lines = [
             i18n.t("billing_account_name", name=account_id),
             i18n.t("admin_account_summary", n=timeutil.to_fa_digits(str(len(configs)))),
+            due_line,
             "",
             *self._owner_report(account_id, include_due=False),
-            "",
-            i18n.t("billing_current_due", amount=timeutil.format_toman_fa(debt["due"]))
-            if debt["due"] > 0
-            else i18n.t("billing_settled"),
         ]
         rows = [
             [
@@ -354,16 +356,13 @@ class AdminMixin:
             if cap_gb
             else i18n.t("admin_cap_unlimited_label")
         )
-        due_line = (
-            i18n.t(
-                "billing_current_due", amount=timeutil.format_toman_fa(debt["due"])
-            )
-            if debt["due"] > 0
-            else i18n.t("billing_settled")
+        due_line = i18n.t(
+            "config_current_due", amount=timeutil.format_toman_fa(debt["due"])
         )
         lines = [
-            i18n.t("config_title", name=peer.display_name, account=peer.owner_id),
-            f"📌 وضعیت: {status}",
+            i18n.t("config_view_title", name=peer.display_name, account=peer.owner_id),
+            i18n.t("admin_config_status", status=status),
+            due_line,
             "",
             i18n.t("billing_month", period=timeutil.period_label_fa(period)),
             i18n.t(
@@ -376,7 +375,6 @@ class AdminMixin:
             ),
             cap_label,
             "",
-            due_line,
             i18n.t(
                 "billing_rate_note", price=timeutil.format_toman_fa(debt["price"])
             ),

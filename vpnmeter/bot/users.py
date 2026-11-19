@@ -171,7 +171,7 @@ class UserMixin:
         rows = []
         for peer in configs or []:
             rows.append(
-                [self.tg.btn(peer.display_name, _CB_CONFIG_SELECT + peer.name[:50])]
+                [self.tg.btn(f"⚙️ {peer.display_name}", _CB_CONFIG_SELECT + peer.name[:50])]
             )
         if user is not None:
             rows.append(
@@ -201,19 +201,16 @@ class UserMixin:
             )
             return
         debt = self._debt_breakdown(peer.name)
-        if debt["due"] > 0:
-            due_line = i18n.t(
-                "billing_current_due", amount=timeutil.format_toman_fa(debt["due"])
-            )
-        else:
-            due_line = i18n.t("billing_settled")
+        due_line = i18n.t(
+            "config_current_due", amount=timeutil.format_toman_fa(debt["due"])
+        )
         lines = [
             i18n.t(
                 "config_view_title", name=peer.display_name, account=user.account_id
             ),
-            i18n.t("home_status_blocked")
+            i18n.t("config_status_blocked")
             if peer.disabled
-            else i18n.t("home_status_active"),
+            else i18n.t("config_status_active"),
             due_line,
             "",
             i18n.t("billing_title"),

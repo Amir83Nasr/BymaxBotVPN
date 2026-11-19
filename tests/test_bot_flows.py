@@ -135,8 +135,8 @@ def test_configurations_list_and_config_actions_are_scoped_to_account():
         "back",
     ]
     assert [b["text"] for row in rows for b in row][:2] == [
-        "amir.nasr",
-        "amir.nasr-laptop",
+        "⚙️ amir.nasr",
+        "⚙️ amir.nasr-laptop",
     ]  # no "selected configuration" marker
     text = bot.tg.messages[-1][1]
     assert (
@@ -402,8 +402,8 @@ def test_config_view_shows_its_own_report_without_a_report_button():
         "\n"
         "👤 حساب: amir.nasr\n"
         "⚙️ کانفیگ: amir.nasr-laptop\n"
-        "🟢 وضعیت سرویس: فعال\n"
-        "💳 بدهی فعلی: ۲۰٬۰۰۰ تومان\n"
+        "📌 وضعیت سرویس: فعال\n"
+        "💳 بدهی فعلی کانفیگ: ۲۰٬۰۰۰ تومان\n"
         "\n"
         "📊 مصرف و حساب\n"
         f"📅 ماه: {timeutil.period_label_fa(timeutil.current_period())}\n"
@@ -423,6 +423,14 @@ def test_config_view_shows_its_own_report_without_a_report_button():
         "cfh<amir.nasr-laptop",
         "cfgs",
     ]
+
+
+def test_config_view_shows_zero_config_debt_without_settled_note():
+    bot = _bot()
+    bot._show_config(100, bot.db.get_user(100), "amir.nasr")
+    text = bot.tg.messages[-1][1]
+    assert "💳 بدهی فعلی کانفیگ: ۰ تومان" in text
+    assert "تسویه شده" not in text
 
 
 def test_config_history_and_report_are_scoped_to_one_configuration():
@@ -688,6 +696,15 @@ def test_admin_config_detail_has_usage_history_operation():
         "a_lp<amir.nasr",
         "a_ow<amir.nasr",
     ]
+    lines = bot.tg.messages[-1][1].splitlines()
+    account_idx = next(i for i, line in enumerate(lines) if line.startswith("👤 حساب:"))
+    config_idx = next(i for i, line in enumerate(lines) if line.startswith("⚙️ کانفیگ:"))
+    status_idx = next(i for i, line in enumerate(lines) if "وضعیت" in line)
+    due_idx = next(i for i, line in enumerate(lines) if "بدهی فعلی کانفیگ" in line)
+    assert account_idx < config_idx < status_idx < due_idx == status_idx + 1
+    assert lines[status_idx] == "📌 وضعیت سرویس: فعال"
+    rate_idx = next(i for i, line in enumerate(lines) if "نرخ فعلی" in line)
+    assert lines[rate_idx - 1] == ""
 
 
 def test_admin_account_detail_lists_configs_and_add_action():
@@ -705,6 +722,9 @@ def test_admin_account_detail_lists_configs_and_add_action():
         "a_lp<amir.nasr",
         "a_list",
     ]
+    lines = bot.tg.messages[-1][1].splitlines()
+    count_idx = next(i for i, line in enumerate(lines) if "تعداد کانفیگ‌ها" in line)
+    assert "بدهی فعلی" in lines[count_idx + 1]
 
 
 def test_admin_can_add_a_configuration_to_an_existing_account():
